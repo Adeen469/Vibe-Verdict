@@ -1,0 +1,13 @@
+{
+  "name": "vibe-verdict",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "test": "npm -w @vibe-verdict/web test",
+    "build": "npm -w @vibe-verdict/web run build",
+    "typecheck": "npm -w @vibe-verdict/web run typecheck"
+  }
+}

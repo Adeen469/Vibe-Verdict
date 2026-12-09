@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vibe Verdict — Phase 1 Website & Repo Checks</title><meta name="description" content="Fetch-based URL checks and public GitHub repo static checks for vibe-coders.">
+<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/styles.css">
+<meta property="og:title" content="Vibe Verdict — Phase 1 Website & Repo Checks"><meta property="og:description" content="Fetch-based URL checks and public GitHub repo static checks for vibe-coders."><meta property="og:type" content="website">
+<script src="/theme.js"></script></head><body>
+<header><img src="/logo.svg" alt="Vibe Verdict logo" width="40" height="40"><strong>Vibe Verdict</strong>
+<nav><a href="/">Audit</a><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a>
+<button id="theme-toggle" type="button" aria-label="Toggle dark theme">Theme</button></nav></header>
+<main>
+<h1>Check your site before you ship it</h1>
+<p>Phase 1 is live in preview: <strong>fetch-based URL checks</strong> (security headers,
+HTTPS, SEO/meta tags, robots.txt + sitemap, broken links, mixed content, response time)
+and <strong>public GitHub repo static checks</strong> (committed secrets, .env files,
+.gitignore, CI, tests, license).</p>
+<p class="muted">Browser, Lighthouse, load, stress and sandbox tests are not live yet —
+they arrive with the local agent in later phases. This page only promises what runs today.</p>
+<section class="card" aria-label="Run an audit">
+<div class="tabs" role="tablist">
+<button type="button" role="tab" id="tab-url" aria-selected="true">Website URL</button>
+<button type="button" role="tab" id="tab-repo" aria-selected="false">GitHub repo</button></div>
+<form id="audit-form">
+<label class="muted" for="target" id="target-label">Website URL</label>
+<input type="text" id="target" required maxlength="2048" placeholder="https://your-site.example" autocomplete="off">
+<button class="primary" type="submit" id="run">Run Phase 1 checks</button></form>
+<p class="muted" id="status" role="status"></p></section>
+<section id="report" aria-live="polite"></section>
+<section class="card"><h2>What Phase 1 does not do yet</h2>
+<ul><li>No Lighthouse or real-browser tests (Phase 2, via local agent)</li>
+<li>No load/stress/disaster tests (Phase 3, sandbox only)</li>
+<li>No private repos or login (Phase 6)</li>
+<li>GitHub Actions fallback, when it arrives, uses your own free minutes (2000/month)</li></ul></section>
+</main><footer><p>Vibe Verdict — Phase 1 preview. Only audit sites and repos you own or have permission to test.</p>
+<p><a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a></p></footer>
+<script src="/app.js"></script></body></html>

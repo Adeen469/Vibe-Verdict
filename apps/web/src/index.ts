@@ -1,0 +1,78 @@
+import { auditRepo } from "./repo-audit";
+import { auditUrl } from "./url-audit";
+import { allowRequest } from "./rate-limit";
+import type { Env } from "./types";
+
+const SECURITY_HEADERS: Record<string, string> = {
+  "content-security-policy":
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "permissions-policy": "camera=(), microphone=(), geolocation=()",
+  "cross-origin-opener-policy": "same-origin",
+};
+
+function withHeaders(res: Response): Response {
+  const h = new Headers(res.headers);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) h.set(k, v);
+  return new Response(res.body, { status: res.status, headers: h });
+}
+const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
+  withHeaders(new Response(JSON.stringify(body), {
+    status, headers: { "content-type": "application/json", "cache-control": "no-store", ...extra },
+  }));
+
+/** Strict validation: exact keys, typed, length-capped. */
+export function parseAuditRequest(body: unknown): { kind: "url" | "repo"; target: string } {
+  if (typeof body !== "object" || body === null || Array.isArray(body))
+    throw new Error("Body must be a JSON object");
+  const keys = Object.keys(body);
+  if (keys.length !== 2 || !keys.includes("kind") || !keys.includes("target"))
+    throw new Error("Only {kind, target} are allowed");
+  const { kind, target } = body as Record<string, unknown>;
+  if (kind !== "url" && kind !== "repo") throw new Error('kind must be "url" or "repo"');
+  if (typeof target !== "string" || !target.trim() || target.length > 2048)
+    throw new Error("target must be a non-empty string up to 2048 chars");
+  return { kind, target: target.trim() };
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    if (url.pathname === "/api/health")
+      return json({ ok: true, phase: 1, service: "vibe-verdict" });
+
+    if (url.pathname === "/api/audit") {
+      if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+      if (!(req.headers.get("content-type") ?? "").includes("application/json"))
+        return json({ error: "Content-Type must be application/json" }, 415);
+      const ip = req.headers.get("cf-connecting-ip") ?? "local";
+      const gate = allowRequest(ip);
+      if (!gate.ok)
+        return json({ error: "Rate limit exceeded" }, 429, { "retry-after": String(gate.retryAfterSec) });
+      let parsed: { kind: "url" | "repo"; target: string };
+      try {
+        const text = await req.text();
+        if (text.length > 4096) throw new Error("Request body too large");
+        parsed = parseAuditRequest(JSON.parse(text));
+      } catch (e) {
+        return json({ error: e instanceof Error ? e.message : "Invalid request" }, 400);
+      }
+      try {
+        const report = parsed.kind === "url"
+          ? await auditUrl(parsed.target)
+          : await auditRepo(parsed.target, env);
+        return json(report);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "Audit failed";
+        const clientError = /^(Invalid URL|Only |URLs with|That host|Private\/|Numeric|A public|Enter a|Repo not found|Too many)/.test(msg);
+        return json({ error: clientError ? msg : "Audit could not be completed" }, clientError ? 400 : 502);
+      }
+    }
+    if (url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
+    if (!env.ASSETS) return json({ error: "Assets binding missing" }, 500);
+    return withHeaders(await env.ASSETS.fetch(req));
+  },
+};

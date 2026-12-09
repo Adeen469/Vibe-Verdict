@@ -1,0 +1,20 @@
+name = "vibe-verdict"
+main = "src/index.ts"
+compatibility_date = "2025-12-01"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# Phase 1 preview environment. Deploy with: npm run deploy:preview
+# Then gate it with Cloudflare Access (see docs/PREVIEW.md) BEFORE sharing.
+[env.preview]
+name = "vibe-verdict-preview"
+workers_dev = true
+
+# Optional Phase 1 secret (never commit a value):
+#   wrangler secret put GITHUB_PAT --env preview
+# Fine-grained PAT, public-repo read only. Without it the unauthenticated
+# GitHub REST limit applies; with it, 5000 req/hr.

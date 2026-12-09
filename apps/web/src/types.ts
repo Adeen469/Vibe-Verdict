@@ -1,0 +1,24 @@
+export type Severity = "critical" | "high" | "medium" | "low" | "pass" | "untested";
+export interface Finding {
+  category: string;
+  severity: Severity;
+  title: string;
+  evidence: string;
+  fix: string;
+}
+export interface AuditReport {
+  kind: "url" | "repo";
+  target: string;
+  phase: 1;
+  scopeNote: string;
+  score: number;
+  verdict: "Ready" | "Needs Work" | "Do Not Launch";
+  categories: { name: string; score: number; weight: number }[];
+  findings: Finding[];
+  limits: string[];
+  generatedAt: string;
+}
+export interface Env {
+  GITHUB_PAT?: string;
+  ASSETS?: { fetch: (req: Request) => Promise<Response> };
+}
