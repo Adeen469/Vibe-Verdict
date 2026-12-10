@@ -1,6 +1,6 @@
 # Vibe Verdict — Project Context
 
-Last updated: 2026-12-10 (remaining-work session)
+Last updated: 2026-12-10 (production deploy prep session)
 
 ## Kya banana hai (plan / decisions)
 
@@ -68,8 +68,18 @@ Last updated: 2026-12-10 (remaining-work session)
   NOT deployed). Real Docker verification still pending: is VM me
   Docker nahi hai (`docker: not found`), Bilal ki machine par verify hoga.
 - Baki: real Docker run verification, agent release publish (template
-  VIBE_AGENT_URL), D1 create+migrate (Bilal), production deploy (Phase 5,
-  Bilal ke kehne par), pairing codes D1 wiring.
+  VIBE_AGENT_URL), D1 create+migrate (Bilal), pairing codes D1 wiring.
+- Production deploy (Phase 5) authorized by Bilal 2026-12-10 ("Deploy
+  krde"). Prep done: production D1 block in wrangler.toml commented out
+  (placeholder database_id deploy fail karta; D1 banne tak history/jobs
+  in-memory fallback). Bilal Cloudflare dashboard se deploy karega:
+  project name `vibe-verdict`, path `/apps/web`,
+  deploy command `npx wrangler deploy --env production`,
+  preview command `npx wrangler versions upload --env production`.
+  Expected URL: https://vibe-verdict.mr-adeen469.workers.dev
+  Optional secret: GITHUB_PAT (production env). D1 baad me: database
+  `vibe-verdict-db` banao, binding `DB`, database_id wrangler.toml me
+  uncomment karke paste karo, migration apply karo, redeploy.
 - Phase 6 (Bilal ke explicit kehne par hi): Google/GitHub auth, private
   repos, dedicated Gmail + App Password email reports, Turnstile/Sentry.
 - Audit findings fixed 2026-12-10: CI workflow
