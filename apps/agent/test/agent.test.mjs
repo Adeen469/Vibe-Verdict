@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { isMainModule } from '../src/cli.mjs';
 import { configPath } from '../src/config.mjs';
 import { buildDockerRunArgs } from '../src/docker.mjs';
 import { parseEnvExampleNames, sandboxEnv } from '../src/env.mjs';
@@ -156,4 +157,15 @@ test('run with fake Docker: builds, runs capped, cleans up container+image', asy
   assert.ok(runCall.includes('127.0.0.1:4173:3000'));
   assert.ok(calls.some((c) => c[1] === 'rm' && c.includes('--force')));
   assert.ok(calls.some((c) => c[1] === 'rmi' && c.includes('--force')));
+});
+
+test('isMainModule matches Windows and POSIX entry paths', () => {
+  // Regression: doctor produced no output on Windows CMD because
+  // `file://${process.argv[1]}` never equals import.meta.url there.
+  assert.equal(isMainModule(
+    'file:///C:/Users/mrade/vibe-agent/apps/agent/src/cli.mjs',
+    'C:\\Users\\mrade\\vibe-agent\\apps\\agent\\src\\cli.mjs'), true);
+  assert.equal(isMainModule('file:///home/u/cli.mjs', '/home/u/cli.mjs'), true);
+  assert.equal(isMainModule('file:///home/u/cli.mjs', '/home/u/other.mjs'), false);
+  assert.equal(isMainModule('file:///home/u/cli.mjs', undefined), false);
 });

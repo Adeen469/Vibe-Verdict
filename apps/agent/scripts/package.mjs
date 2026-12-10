@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 export const PACKAGE_FILES = [
@@ -44,7 +44,7 @@ export function buildPackage(outDir = join(root, 'dist', 'vibe-agent')) {
   return { outDir, files: sums.length };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { outDir, files } = buildPackage(process.argv[2]);
   console.log(`Packaged ${files} files -> ${outDir}`);
 }

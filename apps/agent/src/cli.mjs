@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { pathToFileURL } from 'node:url';
 import { runDoctor } from './doctor.mjs';
 import { pairAgent } from './pair.mjs';
 import { runSandbox } from './run.mjs';
@@ -106,6 +107,18 @@ export async function main(argv = process.argv.slice(2)) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Robust main-module check: `file://${process.argv[1]}` never matches on
+// Windows (backslashes + drive letter), so the CLI silently did nothing.
+export function isMainModule(url = import.meta.url, argv1 = process.argv[1]) {
+  if (!argv1) return false;
+  try {
+    const windows = /^[a-zA-Z]:[\\/]/.test(argv1) || argv1.startsWith('\\\\');
+    return url === pathToFileURL(argv1, windows ? { windows: true } : undefined).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isMainModule()) {
   process.exitCode = await main();
 }
