@@ -132,6 +132,14 @@ Last updated: 2026-12-10 (header logo fix session)
   `vibe-verdict-rate-limit`; wrangler.toml binding `RATE_LIMIT_KV`
   active for preview+production. Takes effect on next redeploy.
 - Queue enabled 2026-12-10: Bilal created queue
-  `vibe-verdict-audit-jobs`; wrangler.toml producer+consumer binding
-  `AUDIT_QUEUE` active for preview+production. Takes effect on next
-  redeploy.
+  `vibe-verdict-audit-jobs`; wrangler.toml producer binding
+  `AUDIT_QUEUE` active for preview+production, consumer PRODUCTION
+  ONLY. Production site deployed live 2026-12-10
+  (https://vibe-verdict.mr-adeen469.workers.dev) but that deploy
+  failed at the trigger step: queue "already has a consumer"
+  [code: 11004] because the preview worker registered as consumer
+  first (a queue allows only one consumer). Fix: preview consumer
+  removed from wrangler.toml. If production redeploy still fails the
+  same way, Bilal must delete the existing `vibe-verdict-preview`
+  consumer in Cloudflare dashboard → Compute → Queues →
+  `vibe-verdict-audit-jobs` → Bindings, then redeploy production.

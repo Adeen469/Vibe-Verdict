@@ -12,7 +12,7 @@ Never put secret values in chat or git.
 |---|---|---|---|
 | D1 database | `vibe-verdict-db` | `DB` | history/jobs in-memory |
 | KV namespace | `vibe-verdict-rate-limit` | `RATE_LIMIT_KV` | in-memory rate limiter |
-| Queue | `vibe-verdict-audit-jobs` | `AUDIT_QUEUE` (producer+consumer) | direct dispatch, agent claims from store |
+| Queue | `vibe-verdict-audit-jobs` | `AUDIT_QUEUE` (producer both envs, consumer production only) | direct dispatch, agent claims from store |
 | R2 bucket | `vibe-verdict-reports` | `REPORTS_BUCKET` | artifact API 503 disabled + reason |
 | Secret | — | `GITHUB_PAT` | unauthenticated GitHub rate limit |
 
@@ -26,10 +26,18 @@ Never put secret values in chat or git.
    binding `RATE_LIMIT_KV` enabled in wrangler.toml for
    preview+production). Rate limits apply across isolates after redeploy
    (approx., KV is eventually consistent).
-3. **Queues** ✅ created by Bilal 2026-12-10 (`vibe-verdict-audit-jobs`,
-   producer+consumer binding `AUDIT_QUEUE` enabled in wrangler.toml for
-   preview+production). After redeploy, job creation dispatches via the
+3. **Queues** ✅ created by Bilal 2026-12-10 (`vibe-verdict-audit-jobs`;
+   producer binding `AUDIT_QUEUE` enabled in wrangler.toml for
+   preview+production, consumer **production only** — a queue allows
+   just one consumer). After redeploy, job creation dispatches via the
    queue; the consumer makes sure the job exists for the agent.
+   ⚠️ The 2026-12-10 production deploy went live but failed at the
+   trigger step ("already has a consumer", code 11004) because the
+   preview worker had registered as consumer first. The preview
+   consumer is now removed from wrangler.toml; if the production
+   redeploy still fails the same way, delete the existing
+   `vibe-verdict-preview` consumer in the dashboard (Compute → Queues →
+   `vibe-verdict-audit-jobs` → Bindings), then redeploy production.
 4. **R2**: Storage & Databases → R2 → Create bucket →
    `vibe-verdict-reports` (activation may ask for a billing profile even
    on the free tier). Uncomment the `[[env.*.r2_buckets]]` block

@@ -61,15 +61,20 @@ binding = "RATE_LIMIT_KV"
 id = "b5872b9096ca4fd6985e11307265c179"
 #
 # 2) Queues audit-job dispatch — queue "vibe-verdict-audit-jobs" CREATED
-#    by Bilal 2026-12-10; producer+consumer binding AUDIT_QUEUE enabled
-#    below for preview+production (fallback in code: direct dispatch).
+#    by Bilal 2026-12-10; producer binding AUDIT_QUEUE enabled below for
+#    preview+production, consumer PRODUCTION ONLY: a Cloudflare Queue can
+#    have just ONE consumer, and the preview worker registered first, so
+#    the 2026-12-10 production deploy failed at the trigger step with
+#    "already has a consumer" [code: 11004] (site itself went live).
+#    NOTE: removing the preview consumer here may not deregister the
+#    already-registered preview consumer — if the production redeploy
+#    still fails the same way, Bilal must delete the existing consumer
+#    (vibe-verdict-preview) in Cloudflare dashboard -> Compute -> Queues
+#    -> vibe-verdict-audit-jobs -> Bindings, then redeploy production.
+#    (Fallback in code without the queue: direct dispatch.)
 [[env.preview.queues.producers]]
 binding = "AUDIT_QUEUE"
 queue = "vibe-verdict-audit-jobs"
-[[env.preview.queues.consumers]]
-queue = "vibe-verdict-audit-jobs"
-max_batch_size = 10
-max_retries = 3
 [[env.production.queues.producers]]
 binding = "AUDIT_QUEUE"
 queue = "vibe-verdict-audit-jobs"
