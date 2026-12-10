@@ -1,4 +1,11 @@
 import { describe, expect, it } from "vitest";
+// @ts-ignore - node:fs types not installed
+import { readFileSync } from "node:fs";
+// @ts-ignore - node:path types not installed
+import { dirname, join } from "node:path";
+// @ts-ignore - node:url types not installed
+import { fileURLToPath } from "node:url";
+const webRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 import worker from "../src/index";
 import {
   LoginStageError, MemoryAuthStore, authConfig, buildAuthorizeUrl, completeLogin,
@@ -253,6 +260,30 @@ describe("turnstile", () => {
     const badFetch = (async () => Response.json({ success: false })) as typeof fetch;
     expect((await verifyTurnstile(env, "tok", "1.2.3.4", okFetch)).ok).toBe(true);
     expect((await verifyTurnstile(env, "tok", "1.2.3.4", badFetch)).ok).toBe(false);
+  });
+  it("surfaces safe Cloudflare error codes; cleans quoted secret", async () => {
+    let seenSecret = "";
+    const dupFetch = (async (_u: unknown, init: { body: URLSearchParams }) => {
+      seenSecret = init.body.get("secret") ?? "";
+      return Response.json({ success: false,
+        "error-codes": ["timeout-or-duplicate"] });
+    }) as unknown as typeof fetch;
+    const r = await verifyTurnstile({ TURNSTILE_SECRET: ' "s3cr3t" ' },
+      "tok", "1.2.3.4", dupFetch);
+    expect(r.ok).toBe(false);
+    expect(r.code).toBe("timeout-or-duplicate");
+    expect(r.reason).toContain("timeout-or-duplicate");
+    expect(seenSecret).toBe("s3cr3t");
+    expect(JSON.stringify(r)).not.toContain("s3cr3t");
+    const missing = await verifyTurnstile({ TURNSTILE_SECRET: "s" }, null, "1.2.3.4");
+    expect(missing.code).toBe("missing-input-response");
+  });
+  it("app.js consumes token once and resets widget after attempts", () => {
+    const js = readFileSync(join(webRoot, "public/app.js"), "utf8");
+    expect(js).toContain("vvConsumeTurnstileToken");
+    expect(js).toContain("window.turnstile.reset");
+    expect(js).toContain("'expired-callback'");
+    expect(js).toContain("'error-callback'");
   });
 });
 

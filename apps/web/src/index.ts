@@ -16,7 +16,7 @@ import {
 import { sha256Hex } from "./crypto-util";
 import { emailConfig, reportEmailText, sendEmail } from "./email";
 import { captureError, parseDsn } from "./sentry";
-import { turnstileEnabled, verifyTurnstile } from "./turnstile";
+import { cleanTurnstileValue, turnstileEnabled, verifyTurnstile } from "./turnstile";
 import type { Env } from "./types";
 import { RETENTION_MS, getStore, newId } from "./store";
 
@@ -80,8 +80,9 @@ export default {
       return json({
         auth: { google: a.google, github: a.github, emailPassword: a.emailPassword, required: a.required,
                 reason: a.reason },
-        turnstileSiteKey: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET
-          ? env.TURNSTILE_SITE_KEY : null,
+        turnstileSiteKey: cleanTurnstileValue(env.TURNSTILE_SITE_KEY) &&
+            turnstileEnabled(env)
+          ? cleanTurnstileValue(env.TURNSTILE_SITE_KEY) : null,
         email: emailConfig(env),
         agent: { releasePublished: false,
           reason: "Agent release archive is not published yet — run the agent " +
@@ -193,7 +194,8 @@ export default {
       if (["signup", "login", "forgot-password", "resend-verification"].includes(action)) {
         const ts = await verifyTurnstile(env,
           typeof body.turnstileToken === "string" ? body.turnstileToken : undefined, ip);
-        if (!ts.ok) return json({ error: "Verification failed. Try again." }, 403);
+        if (!ts.ok) return json({ error: "Verification failed. Try again.",
+          ...(ts.code ? { code: ts.code } : {}) }, 403);
       }
       try {
         if (action === "signup") {
@@ -271,7 +273,8 @@ export default {
           reason: authConfig(env).reason ??
             "Registration is compulsory — log in first." }, 401);
       const ts = await verifyTurnstile(env, parsed.turnstileToken, ip);
-      if (!ts.ok) return json({ error: ts.reason ?? "Turnstile verification failed" }, 403);
+      if (!ts.ok) return json({ error: ts.reason ?? "Turnstile verification failed",
+          ...(ts.code ? { code: ts.code } : {}) }, 403);
       try {
         const report = parsed.kind === "url"
           ? await auditUrl(parsed.target)

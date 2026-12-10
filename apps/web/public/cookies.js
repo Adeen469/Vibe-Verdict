@@ -1,14 +1,15 @@
 // Cookie consent banner. Essential cookies (login/session, security,
-// theme) always run; non-essential cookies (e.g. analytics) are only
-// used with consent. No non-essential scripts exist yet — future ones
-// must check window.vvCookieConsent === "accepted" before loading.
+// theme) always run. Non-essential cookies are not used: both banner
+// choices ("Accept essential" / "Reject non-essential") store the
+// essential-only choice ("rejected"). No non-essential scripts may
+// load unless this policy changes.
 (function () {
   var NAME = "vv_cookie_consent";
   var MAX_AGE = 180 * 24 * 60 * 60; // 180 days, seconds
 
   function readChoice() {
     var match = document.cookie.match(
-      new RegExp("(?:^|; )" + NAME + "=(accepted|rejected)(?:;|$)"),
+      new RegExp("(?:^|; )" + NAME + "=(rejected)(?:;|$)"),
     );
     return match ? match[1] : null;
   }
@@ -46,7 +47,7 @@
     var text = document.createElement("p");
     text.textContent =
       "We use essential cookies for login, security and theme. " +
-      "Non-essential cookies (such as analytics) are only used with your consent.";
+      "We do not use non-essential cookies such as analytics.";
     var privacy = document.createElement("a");
     privacy.href = "/privacy.html";
     privacy.textContent = "Privacy";
@@ -55,8 +56,8 @@
     var actions = document.createElement("div");
     actions.className = "cookie-actions";
     [
+      ["Accept essential", "rejected"],
       ["Reject non-essential", "rejected"],
-      ["Accept non-essential", "accepted"],
     ].forEach(function (pair) {
       var button = document.createElement("button");
       button.type = "button";

@@ -5,12 +5,20 @@ $('#target-label').textContent=k==='url'?'Website URL':'GitHub repo (owner/repo)
 $('#target').placeholder=k==='url'?'https://your-site.example':'owner/repo';};
 const tu=$('#tab-url'),tr=$('#tab-repo');if(tu)tu.onclick=()=>setKind('url');if(tr)tr.onclick=()=>setKind('repo');
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e;};
+// Turnstile tokens are single-use: consume + clear before submit, reset
+// the widget after every attempt so a fresh token is issued.
+window.__vvTurnstileToken=null;let vvTurnstileWidgetId=null;
+const vvResetTurnstile=()=>{window.__vvTurnstileToken=null;
+try{if(window.turnstile)window.turnstile.reset(vvTurnstileWidgetId??undefined);}catch(e){}};
+const vvConsumeTurnstileToken=()=>{const t=window.__vvTurnstileToken;window.__vvTurnstileToken=null;return t;};
 $('#audit-form')?.addEventListener('submit',async ev=>{ev.preventDefault();
 const status=$('#status'),report=$('#report');report.replaceChildren();status.textContent='Running audit checks…';
-$('#run').disabled=true;
-try{const res=await fetch('/api/audit',{method:'POST',headers:{'content-type':'application/json'},
-body:JSON.stringify({kind,target:$('#target').value,...(window.__vvTurnstileToken?{turnstileToken:window.__vvTurnstileToken}:{})})});const data=await res.json();
-if(!res.ok)throw new Error(data.error||'Audit failed');
+$('#run').disabled=true;const turnstileToken=vvConsumeTurnstileToken();
+try{if(window.__vvConfig&&window.__vvConfig.turnstileSiteKey&&!turnstileToken)
+throw new Error('Complete the verification check, then run the audit again.');
+const res=await fetch('/api/audit',{method:'POST',headers:{'content-type':'application/json'},
+body:JSON.stringify({kind,target:$('#target').value,...(turnstileToken?{turnstileToken}:{})})});const data=await res.json();
+if(!res.ok)throw new Error((data.error||'Audit failed')+(data.code?' ('+data.code+')':''));
 status.textContent='';
 const card=el('section',null,'card');card.append(el('p','Verdict — '+data.target,'muted'));
 const score=el('p',data.score+' / 100 — '+data.verdict,'score mono');card.append(score,el('p',data.scopeNote,'muted'));
@@ -47,7 +55,7 @@ try{const prev=JSON.parse(localStorage.getItem('vv-last-report')||'null');
 if(prev&&prev.target===data.target)actions.append(el('p','Re-test comparison: previous '+prev.score+'/100 ('+prev.verdict+') -> now '+data.score+'/100 ('+data.verdict+'), delta '+(data.score-prev.score>=0?'+':'')+(data.score-prev.score),'muted'));
 localStorage.setItem('vv-last-report',JSON.stringify({target:data.target,score:data.score,verdict:data.verdict,at:Date.now()}));}catch(e){}
 report.append(actions);
-}catch(e){status.textContent='Error: '+e.message;}finally{$('#run').disabled=false;}});
+}catch(e){status.textContent='Error: '+e.message;}finally{vvResetTurnstile();$('#run').disabled=false;}});
 
 // --- Phase 5/6: config, login state, agent pairing, Turnstile ---
 (async()=>{try{
@@ -72,7 +80,11 @@ const rel=$('#agent-release-status');
 if(rel)rel.textContent=cfg.agent.releasePublished?'Agent release is published.':cfg.agent.reason;
 if(cfg.turnstileSiteKey){const box=$('#turnstile-box');
 const sc=document.createElement('script');sc.src='https://challenges.cloudflare.com/turnstile/v0/api.js';sc.async=true;
-sc.onload=()=>{window.turnstile&&window.turnstile.render(box,{sitekey:cfg.turnstileSiteKey,callback:t=>{window.__vvTurnstileToken=t;}});};
+sc.onload=()=>{if(window.turnstile)vvTurnstileWidgetId=window.turnstile.render(box,{sitekey:cfg.turnstileSiteKey,
+callback:t=>{window.__vvTurnstileToken=t;},
+'expired-callback':()=>{window.__vvTurnstileToken=null;},
+'error-callback':()=>{window.__vvTurnstileToken=null;},
+'timeout-callback':()=>{window.__vvTurnstileToken=null;}});};
 document.head.append(sc);}
 }catch(e){const rel=$('#agent-release-status');if(rel)rel.textContent='Could not load agent status.';}})();
 $('#pair-code-btn')?.addEventListener('click',async()=>{const out=$('#pair-code-out');out.textContent='Generating…';
@@ -81,10 +93,15 @@ out.textContent=r.ok?('Pairing code: '+d.code+' (expires '+new Date(d.expiresAt)
 :('Error: '+(d.reason||d.error));}catch(e){out.textContent='Error: '+e.message;}});
 
 // --- Email + password auth (same account as Google/GitHub) ---
-const authPost=async(path,body)=>{const r=await fetch(path,{method:'POST',
-headers:{'content-type':'application/json'},
-body:JSON.stringify({...body,...(window.__vvTurnstileToken?{turnstileToken:window.__vvTurnstileToken}:{})})});
-const d=await r.json().catch(()=>({}));return{r,d};};
+const authPost=async(path,body)=>{const needsTurnstile=
+['/api/auth/login','/api/auth/signup','/api/auth/forgot-password'].includes(path);
+const turnstileToken=needsTurnstile?vvConsumeTurnstileToken():null;
+try{if(needsTurnstile&&window.__vvConfig&&window.__vvConfig.turnstileSiteKey&&!turnstileToken)
+return{r:{ok:false},d:{error:'Complete the verification check, then try again.'}};
+const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},
+body:JSON.stringify({...body,...(turnstileToken?{turnstileToken}:{})})});
+const d=await r.json().catch(()=>({}));return{r,d};}
+finally{if(needsTurnstile)vvResetTurnstile();}};
 const authStatus=t=>{const s=$('#auth-form-status');if(s)s.textContent=t;};
 const authCreds=()=>({email:$('#auth-email').value.trim(),password:$('#auth-password').value});
 $('#auth-form')?.addEventListener('submit',async ev=>{ev.preventDefault();

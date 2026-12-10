@@ -15,7 +15,7 @@ describe("cookie consent banner", () => {
   it("loads on all pages with a footer Cookie settings control", () => {
     for (const page of ["index.html", "privacy.html", "terms.html"]) {
       const html = read(`public/${page}`);
-      expect(html).toContain('<script src="/cookies.js?v=1"></script>');
+      expect(html).toContain('<script src="/cookies.js?v=2"></script>');
       expect(html).toContain("data-cookie-settings");
       // Privacy/Terms stay out of the navbar.
       const nav = html.split('class="primary-nav"')[1].split("</nav>")[0];
@@ -24,10 +24,11 @@ describe("cookie consent banner", () => {
     }
   });
 
-  it("offers equal Accept/Reject and stores choice 180 days", () => {
+  it("offers Accept essential / Reject non-essential, both essential-only, 180 days", () => {
     const js = read("public/cookies.js");
-    expect(js).toContain("Accept non-essential");
-    expect(js).toContain("Reject non-essential");
+    expect(js).toContain('["Accept essential", "rejected"]');
+    expect(js).toContain('["Reject non-essential", "rejected"]');
+    expect(js).not.toContain("Accept non-essential");
     expect(js).toContain("vv_cookie_consent");
     expect(js).toContain("180 * 24 * 60 * 60");
     expect(js).toContain("SameSite=Lax");
@@ -38,7 +39,7 @@ describe("cookie consent banner", () => {
   it("privacy page describes cookies honestly (no trackers today)", () => {
     const privacy = read("public/privacy.html");
     expect(privacy).toContain("<h2>Cookies</h2>");
-    expect(privacy).toContain("only used with your consent");
+    expect(privacy).toContain("both keep non-essential cookies off");
     expect(privacy).toContain("do not run analytics");
   });
 });

@@ -272,3 +272,11 @@ Last updated: 2026-12-10 (all-three auth session)
   JSON + surrounding-quote stripping in cleanSecret (.env paste guard).
   Root cause pending Bilal retest providerError; likely secret value
   mismatch/paste artifact in Cloudflare Runtime secrets.
+- 2026-12-11 Turnstile token single-use fix: app.js consumes+clears token
+  before audit/auth submit, resets widget after every attempt,
+  expired/error/timeout callbacks clear token, no stale/missing submit
+  when widget configured. Server cleans TURNSTILE_SECRET/site key
+  (trim+quotes) and returns safe Cloudflare error `code`
+  (timeout-or-duplicate/invalid-input-secret/etc.) in audit/auth 403.
+  Cookie banner now "Accept essential" + "Reject non-essential" only
+  (both essential-only, 180 days); "Accept non-essential" removed.
