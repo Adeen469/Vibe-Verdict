@@ -66,3 +66,33 @@ export async function decryptSecret(appSecret: string, stored: string): Promise<
     return dec.decode(pt);
   } catch { return null; }
 }
+
+// --- Password hashing: PBKDF2-HMAC-SHA256 (WebCrypto, Workers-safe) -----
+// 100k iterations is the strongest setting that stays within Workers CPU
+// limits for a login request; unique 16-byte salt per password. Stored
+// format: "pbkdf2-sha256$<iterations>$<salt b64url>$<hash b64url>".
+export const PBKDF2_ITERATIONS = 100_000;
+async function pbkdf2(password: string, salt: Uint8Array, iterations: number) {
+  const key = await crypto.subtle.importKey(
+    "raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: salt as BufferSource, iterations },
+    key, 256);
+  return new Uint8Array(bits);
+}
+export async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const hash = await pbkdf2(password, salt, PBKDF2_ITERATIONS);
+  return `pbkdf2-sha256$${PBKDF2_ITERATIONS}$${base64url(salt)}$${base64url(hash)}`;
+}
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const [scheme, iterRaw, saltRaw, hashRaw] = stored.split("$");
+  const iterations = Number(iterRaw);
+  if (scheme !== "pbkdf2-sha256" || !Number.isInteger(iterations) ||
+      iterations < 1 || iterations > 1_000_000 || !saltRaw || !hashRaw)
+    return false;
+  try {
+    const actual = base64url(await pbkdf2(password, fromBase64url(saltRaw), iterations));
+    return timingSafeEqual(actual, hashRaw);
+  } catch { return false; }
+}

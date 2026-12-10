@@ -1,6 +1,6 @@
 # Phase 6 secrets — exact names, where each goes, activation order
 
-Code for Google/GitHub login, private repos, Turnstile, Gmail email reports
+Code for email-password + Google + GitHub login (one account), private repos, Turnstile, Gmail email reports
 and Sentry is deployed but **disabled with a reason** until these secrets
 exist. Public URL/public-repo audit keeps working meanwhile. Registration
 becomes compulsory only when `AUTH_REQUIRED=true` (last step).
@@ -12,12 +12,49 @@ Repeat for `vibe-verdict-preview` if you want it there too. CLI alternative:
 `cd apps/web && npx wrangler secret put NAME --env production` (it prompts
 for the value; the value never touches chat/git).
 
-## Step 0 — D1 migration 0002 (before login can work)
+## Step 0 — D1 migrations 0002 + 0003 + 0004 (before login can work)
 Cloudflare dashboard → Storage & Databases → D1 → `vibe-verdict-db` →
-Console → paste the whole of `apps/web/migrations/0002_auth.sql` → Execute.
-(The two `ALTER TABLE` lines error with "duplicate column name" if re-run —
-harmless.) Until this is done, login returns
-"disabled: Auth database tables are missing…" and nothing crashes.
+Console. Run statements ONE at a time (the console rejects multi-statement
+paste). 0002 (`apps/web/migrations/0002_auth.sql`) was applied 2026-12-10.
+Then run these 5 single queries from `0003_account_linking.sql`
+(account linking: Google + GitHub on ONE account, no duplicates):
+
+1. `CREATE TABLE IF NOT EXISTS user_identities (provider TEXT NOT NULL CHECK (provider IN ('google','github')), provider_id TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id), email TEXT, email_verified INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (provider, provider_id));`
+2. `CREATE INDEX IF NOT EXISTS idx_user_identities_user ON user_identities (user_id);`
+3. `CREATE INDEX IF NOT EXISTS idx_user_identities_email ON user_identities (email);`
+4. `CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users (lower(email));`
+5. `INSERT OR IGNORE INTO user_identities (provider, provider_id, user_id, email, email_verified, created_at, updated_at) SELECT provider, provider_id, id, lower(email), 0, created_at, updated_at FROM users;`
+
+Then run these 5 single queries from `0004_email_password.sql`
+(email-password credentials, verification/reset tokens, job ownership):
+
+1. `CREATE TABLE IF NOT EXISTS email_credentials (user_id TEXT PRIMARY KEY REFERENCES users(id), email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, email_verified INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);`
+2. `CREATE INDEX IF NOT EXISTS idx_email_credentials_email ON email_credentials (email);`
+3. `CREATE TABLE IF NOT EXISTS auth_tokens (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), email TEXT NOT NULL, purpose TEXT NOT NULL CHECK (purpose IN ('verify','reset')), expires_at TEXT NOT NULL, used_at TEXT, created_at TEXT NOT NULL);`
+4. `CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens (user_id, purpose);`
+5. `ALTER TABLE agent_jobs ADD COLUMN user_id TEXT;` (not idempotent — re-running errors "duplicate column name", harmless)
+
+Until 0003 + 0004 are done, login returns the generic public reason
+"Login coming soon." and nothing crashes; public audit keeps working.
+
+Account linking rules (all three: email-password + Google + GitHub, ONE
+account, no duplication): a logged-in user gets **Connect GitHub** /
+**Connect Google** and **Set / change password** to add the other login
+methods to the SAME account (history, reports, agent pairing unchanged).
+Logging in with a provider whose **verified** email matches an account
+that verified the same email links to that account instead of creating a
+duplicate; unverified/missing email never auto-merges, and an unverified
+email signup can never capture a verified Google/GitHub account. An
+identity already linked to a different account is refused — never
+silently merged or stolen.
+
+Email-password rules: passwords are PBKDF2-HMAC-SHA256 hashed (100k
+iterations, unique salt). Email login is enabled only when `APP_SECRET`
+plus the Gmail sender secrets exist, because verification/reset mail must
+be sendable. **Unverified email accounts cannot log in.** Signup, resend
+and forgot-password always answer generically (no account enumeration);
+verification links last 24h, reset links 1h, both hashed + one-time;
+reset logs out all sessions.
 
 ## Secrets (exact names)
 | Name | What it is | Where you get it |
@@ -42,10 +79,11 @@ repo access than a GitHub App's per-repo installation. The token is stored
 AES-GCM-encrypted with `APP_SECRET`, never logged, never sent to the browser.
 
 ## Activation order (one step at a time)
-1. Apply migration 0002 in the D1 console (Step 0).
+1. Apply migrations 0002 (done 2026-12-10) + 0003 + 0004 in the D1 console (Step 0).
 2. Add `APP_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-   `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` → Deploy → test both logins
-   on the production site (login buttons enable automatically).
+   `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` → Deploy → test Google +
+   GitHub logins (buttons enable automatically). Email-password also
+   needs `GMAIL_USER` + `GMAIL_APP_PASSWORD` (step 3) before it enables.
 3. Add `GITHUB_PAT` (optional), `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET`
    (widget appears on the audit form), `GMAIL_USER` + `GMAIL_APP_PASSWORD`
    (Email-report button appears for logged-in users), `SENTRY_DSN` (optional).

@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Vibe Verdict — Website & Repo Audit Checks</title><meta name="description" content="Fetch-based URL checks and GitHub repo static checks for vibe-coders. Private repos after GitHub login (when enabled).">
-<link rel="canonical" href="https://vibe-verdict.mr-adeen469.workers.dev/"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/styles.css?v=8">
+<link rel="canonical" href="https://vibe-verdict.mr-adeen469.workers.dev/"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/styles.css?v=9">
 <meta property="og:title" content="Vibe Verdict — Website & Repo Audit Checks"><meta property="og:description" content="Fetch-based URL checks and GitHub repo static checks for vibe-coders. Private repos after GitHub login (when enabled)."><meta property="og:type" content="website">
 <script src="/theme.js?v=4"></script></head><body>
 <header class="navbar"><a class="brand" href="/" aria-label="Vibe Verdict home"><svg class="logo" viewBox="420 530 720 600" width="52" height="43" aria-hidden="true" focusable="false"><use href="/logo.svg?v=4#mark"/></svg></a>
@@ -20,6 +20,25 @@ needs the local agent + Docker on your own machine — see the agent section bel
 Anything not run is reported as Untested with a reason. This page only promises
 what runs today.</p>
 <p class="muted" id="auth-status" role="status"></p>
+<section class="card" id="auth-card" aria-label="Log in or sign up">
+<h2 id="auth-heading">Log in / sign up</h2>
+<p class="muted">Email + password, Google, or GitHub — one account, no duplicates.
+Connect GitHub after logging in to audit private repos. Email accounts must
+verify their email before logging in.</p>
+<form id="auth-form">
+<label class="muted" for="auth-email">Email</label>
+<input type="email" id="auth-email" autocomplete="email" maxlength="254">
+<label class="muted" for="auth-password">Password (12+ characters)</label>
+<input type="password" id="auth-password" autocomplete="current-password" maxlength="128">
+<label class="muted" for="auth-current-password" id="auth-current-label" hidden>Current password (only to change it)</label>
+<input type="password" id="auth-current-password" autocomplete="current-password" maxlength="128" hidden>
+<div class="auth-actions">
+<button class="primary" type="submit" id="auth-login-btn">Log in with email</button>
+<button type="button" id="auth-signup-btn">Create account</button>
+<button type="button" id="auth-forgot-btn">Forgot password</button>
+<button type="button" id="auth-set-password-btn" hidden>Set / change password</button>
+</div></form>
+<p class="muted" id="auth-form-status" role="status"></p></section>
 <section class="card" aria-label="Run an audit">
 <div class="tabs" role="tablist">
 <button type="button" role="tab" id="tab-url" aria-selected="true">Website URL</button>
@@ -49,9 +68,9 @@ on your machine.</p>
 <section class="card"><h2>Honest limits</h2>
 <ul><li>Website audit here is fetch-based + static repo checks — the project is not run on our servers</li>
 <li>Browser/Lighthouse/load/stress/disaster tests run only in your local Docker sandbox (agent above); a real Docker run is still being verified, so those results are Untested with reasons until then</li>
-<li>Login (Google/GitHub), private repos, email reports and Turnstile activate when their secrets are configured — the status line above says what is on</li>
+<li>Login (email/Google/GitHub), private repos, email reports and Turnstile activate when their secrets are configured — the status line above says what is on</li>
 <li>GitHub Actions fallback template uses your own free minutes (2000/month)</li>
 <li>Reports are private, kept at most 72 hours, and deletable</li></ul></section>
 </main><footer><p>Vibe Verdict. Only audit sites and repos you own or have permission to test.</p>
 <p><a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a> · <button type="button" class="cookie-settings" data-cookie-settings>Cookie settings</button></p></footer>
-<script src="/app.js?v=5"></script><script src="/cookies.js?v=1"></script></body></html>
+<script src="/app.js?v=6"></script><script src="/cookies.js?v=1"></script></body></html>

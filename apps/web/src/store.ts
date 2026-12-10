@@ -18,7 +18,7 @@ export interface HistoryEntry {
   report: unknown; createdAt: string; expiresAt: string;
 }
 export interface Job {
-  id: string; kind: string; target: string;
+  id: string; kind: string; target: string; userId?: string | null;
   status: "queued" | "claimed" | "done" | "failed";
   result: unknown; createdAt: string; claimedAt: string | null; finishedAt: string | null;
 }
@@ -28,8 +28,8 @@ export interface Store {
   getHistory(id: string): Promise<HistoryEntry | null>;
   deleteHistory(id: string): Promise<boolean>;
   createJob(j: Job): Promise<void>;
-  claimJob(now: string): Promise<Job | null>;
-  finishJob(id: string, ok: boolean, result: unknown, now: string): Promise<boolean>;
+  claimJob(now: string, ownerUserId?: string | null): Promise<Job | null>;
+  finishJob(id: string, ok: boolean, result: unknown, now: string, ownerUserId?: string | null): Promise<boolean>;
   getJob(id: string): Promise<Job | null>;
   /** Cron cleanup: delete reports past expiry + jobs older than 72h. */
   cleanupExpired(nowIso: string): Promise<{ history: number; jobs: number }>;
@@ -54,16 +54,20 @@ class MemoryStore implements Store {
   async getHistory(id: string) { this.purge(); return this.history.get(id) ?? null; }
   async deleteHistory(id: string) { return this.history.delete(id); }
   async createJob(j: Job) { this.jobs.set(j.id, j); }
-  async claimJob(now: string) {
-    const job = [...this.jobs.values()].filter((j) => j.status === "queued")
+  async claimJob(now: string, ownerUserId?: string | null) {
+    const job = [...this.jobs.values()]
+      .filter((j) => j.status === "queued" &&
+        (!j.userId || j.userId === ownerUserId))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
     if (!job) return null;
     job.status = "claimed"; job.claimedAt = now;
     return job;
   }
-  async finishJob(id: string, ok: boolean, result: unknown, now: string) {
+  async finishJob(id: string, ok: boolean, result: unknown, now: string,
+    ownerUserId?: string | null) {
     const job = this.jobs.get(id);
     if (!job || job.status !== "claimed") return false;
+    if (job.userId && job.userId !== ownerUserId) return false;
     job.status = ok ? "done" : "failed"; job.result = result; job.finishedAt = now;
     return true;
   }
@@ -90,6 +94,7 @@ const histFromRow = (r: Row): HistoryEntry => ({
 });
 const jobFromRow = (r: Row): Job => ({
   id: String(r.id), kind: String(r.kind), target: String(r.target),
+  userId: r.user_id ? String(r.user_id) : null,
   status: String(r.status) as Job["status"],
   result: r.result_json ? JSON.parse(String(r.result_json)) : null,
   createdAt: String(r.created_at),
@@ -132,14 +137,33 @@ class D1Store implements Store {
     return true;
   }
   async createJob(j: Job) {
-    await this.db.prepare(
-      "INSERT INTO agent_jobs (id,kind,target,status,created_at) VALUES (?,?,?,'queued',?)",
-    ).bind(j.id, j.kind, j.target, j.createdAt).run();
+    try {
+      await this.db.prepare(
+        "INSERT INTO agent_jobs (id,kind,target,status,created_at,user_id) VALUES (?,?,?,'queued',?,?)",
+      ).bind(j.id, j.kind, j.target, j.createdAt, j.userId ?? null).run();
+    } catch (e) {
+      if (!/no column|has no column/i.test(e instanceof Error ? e.message : ""))
+        throw e; // pre-0004 schema
+      await this.db.prepare(
+        "INSERT INTO agent_jobs (id,kind,target,status,created_at) VALUES (?,?,?,'queued',?)",
+      ).bind(j.id, j.kind, j.target, j.createdAt).run();
+    }
   }
-  async claimJob(now: string) {
-    const r = await this.db.prepare(
-      "SELECT * FROM agent_jobs WHERE status='queued' ORDER BY created_at ASC LIMIT 1",
-    ).bind().first<Row>();
+  async claimJob(now: string, ownerUserId?: string | null) {
+    let r: Row | null;
+    try {
+      r = await this.db.prepare(
+        `SELECT * FROM agent_jobs WHERE status='queued'
+           AND (user_id IS NULL OR user_id=?)
+         ORDER BY created_at ASC LIMIT 1`,
+      ).bind(ownerUserId ?? null).first<Row>();
+    } catch (e) {
+      if (!/no column|has no column/i.test(e instanceof Error ? e.message : ""))
+        throw e;
+      r = await this.db.prepare(
+        "SELECT * FROM agent_jobs WHERE status='queued' ORDER BY created_at ASC LIMIT 1",
+      ).bind().first<Row>();
+    }
     if (!r) return null;
     // Conditional update: only one agent wins the claim.
     await this.db.prepare(
@@ -148,9 +172,11 @@ class D1Store implements Store {
     const after = await this.getJob(String(r.id));
     return after && after.status === "claimed" && after.claimedAt === now ? after : null;
   }
-  async finishJob(id: string, ok: boolean, result: unknown, now: string) {
+  async finishJob(id: string, ok: boolean, result: unknown, now: string,
+    ownerUserId?: string | null) {
     const job = await this.getJob(id);
     if (!job || job.status !== "claimed") return false;
+    if (job.userId && job.userId !== ownerUserId) return false;
     await this.db.prepare(
       "UPDATE agent_jobs SET status=?, result_json=?, finished_at=? WHERE id=? AND status='claimed'",
     ).bind(ok ? "done" : "failed", JSON.stringify(result ?? null), now, id).run();

@@ -56,14 +56,18 @@ const cfg=await cfgRes.json(),me=await meRes.json();
 window.__vvConfig=cfg;window.__vvUser=me.user;
 const area=$('#auth-area'),status=$('#auth-status');
 if(area){if(me.user){area.append(el('span',(me.user.name||me.user.email||'Logged in'),'muted'));
+const linked=me.user.providers||[me.user.provider];
+for(const[prov,label]of[['github','Connect GitHub'],['google','Connect Google']]){
+if(linked.includes(prov))area.append(el('span',(prov==='github'?'GitHub':'Google')+' connected','muted'));
+else if(cfg.auth[prov]){const a=el('a',label,'nav-link');a.href='/api/auth/connect/'+prov;area.append(a);}}
 const out=el('button','Logout');out.type='button';
 out.onclick=async()=>{await fetch('/api/auth/logout',{method:'POST'});location.reload();};
 area.append(out);}
 else{for(const[prov,label]of[['google','Login with Google'],['github','Login with GitHub']]){
 if(cfg.auth[prov]){const a=el('a',label,'nav-link');a.href='/api/auth/'+prov;area.append(a);}
 else{const b=el('button',label);b.type='button';b.disabled=true;b.title=cfg.auth.reason||'Login coming soon.';area.append(b);}}}}
-if(status)status.textContent=me.user?('Logged in as '+(me.user.email||me.user.name||''))
-:(cfg.auth.reason||'Login is enabled — private repos need GitHub login.');
+if(status)status.textContent=me.user?('Logged in as '+(me.user.email||me.user.name||'')+' — linked: '+((me.user.providers||[me.user.provider]).join(' + '))+((me.user.providers||[]).includes('github')?'. Private repos enabled.':'. Connect GitHub to audit private repos on this same account.'))
+:(cfg.auth.google||cfg.auth.github||cfg.auth.emailPassword?'Log in with email, Google, or GitHub — private repos need GitHub connected.':'Login coming soon.');
 const rel=$('#agent-release-status');
 if(rel)rel.textContent=cfg.agent.releasePublished?'Agent release is published.':cfg.agent.reason;
 if(cfg.turnstileSiteKey){const box=$('#turnstile-box');
@@ -75,3 +79,50 @@ $('#pair-code-btn')?.addEventListener('click',async()=>{const out=$('#pair-code-
 try{const r=await fetch('/api/agent/pair/code',{method:'POST'});const d=await r.json();
 out.textContent=r.ok?('Pairing code: '+d.code+' (expires '+new Date(d.expiresAt).toLocaleTimeString()+') — run: vibe-agent pair '+d.code+' --server '+location.origin)
 :('Error: '+(d.reason||d.error));}catch(e){out.textContent='Error: '+e.message;}});
+
+// --- Email + password auth (same account as Google/GitHub) ---
+const authPost=async(path,body)=>{const r=await fetch(path,{method:'POST',
+headers:{'content-type':'application/json'},
+body:JSON.stringify({...body,...(window.__vvTurnstileToken?{turnstileToken:window.__vvTurnstileToken}:{})})});
+const d=await r.json().catch(()=>({}));return{r,d};};
+const authStatus=t=>{const s=$('#auth-form-status');if(s)s.textContent=t;};
+const authCreds=()=>({email:$('#auth-email').value.trim(),password:$('#auth-password').value});
+$('#auth-form')?.addEventListener('submit',async ev=>{ev.preventDefault();
+try{const{r,d}=await authPost('/api/auth/login',authCreds());
+if(r.ok)location.reload();else authStatus(d.error||d.reason||'Login failed.');}
+catch(e){authStatus('Error: '+e.message);}});
+$('#auth-signup-btn')?.addEventListener('click',async()=>{
+try{const{r,d}=await authPost('/api/auth/signup',authCreds());
+authStatus(d.message||d.error||d.reason||'Done.');}catch(e){authStatus('Error: '+e.message);}});
+$('#auth-forgot-btn')?.addEventListener('click',async()=>{
+try{const{r,d}=await authPost('/api/auth/forgot-password',{email:$('#auth-email').value.trim()});
+authStatus(d.message||d.error||d.reason||'Done.');}catch(e){authStatus('Error: '+e.message);}});
+$('#auth-set-password-btn')?.addEventListener('click',async()=>{
+try{const{r,d}=await authPost('/api/auth/set-password',
+{email:$('#auth-email').value.trim()||undefined,password:$('#auth-password').value,
+currentPassword:$('#auth-current-password').value||undefined});
+authStatus(d.message||d.error||d.reason||'Done.');if(r.ok&&!d.verificationRequired)setTimeout(()=>location.reload(),800);}
+catch(e){authStatus('Error: '+e.message);}});
+(async()=>{const q=new URLSearchParams(location.search);
+const clean=()=>history.replaceState(null,'',location.pathname);
+if(q.get('verifyToken')){try{const{r,d}=await authPost('/api/auth/verify-email',{token:q.get('verifyToken')});
+authStatus(d.message||d.error||'Verification failed.');}catch(e){authStatus('Error: '+e.message);}clean();}
+if(q.get('resetToken')){authStatus('Enter your email and a new password (12+ characters), then press "Set new password".');
+const btn=$('#auth-login-btn');if(btn){btn.textContent='Set new password';
+$('#auth-form').onsubmit=async ev=>{ev.preventDefault();
+try{const{r,d}=await authPost('/api/auth/reset-password',
+{token:q.get('resetToken'),password:$('#auth-password').value});
+authStatus(d.message||d.error||'Reset failed.');if(r.ok)clean();}
+catch(e){authStatus('Error: '+e.message);}};}}
+// Logged-in: reveal set/change password; disabled: honest coming-soon.
+try{const[cfg,me]=await Promise.all([fetch('/api/config').then(r=>r.json()),
+fetch('/api/me').then(r=>r.json())]);
+if(me.user){const b=$('#auth-set-password-btn');if(b)b.hidden=false;
+const cl=$('#auth-current-label'),cp=$('#auth-current-password');
+if(cl)cl.hidden=false;if(cp)cp.hidden=false;
+const h=$('#auth-heading');if(h)h.textContent='Account password';
+if(me.user.email&&$('#auth-email'))$('#auth-email').value=me.user.email;}
+else if(!cfg.auth.emailPassword){for(const id of['#auth-login-btn','#auth-signup-btn','#auth-forgot-btn']){
+const b=$(id);if(b){b.disabled=true;b.title='Login coming soon.';}}
+authStatus('Login coming soon.');}
+}catch(e){}})();

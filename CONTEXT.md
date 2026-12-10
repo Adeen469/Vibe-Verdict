@@ -1,6 +1,6 @@
 # Vibe Verdict — Project Context
 
-Last updated: 2026-12-10 (Phase 5+6 combined push session)
+Last updated: 2026-12-10 (all-three auth session)
 
 ## Kya banana hai (plan / decisions)
 
@@ -214,3 +214,46 @@ Last updated: 2026-12-10 (Phase 5+6 combined push session)
   machine), agent release publish (GitHub UI), CI workflow manual create
   (no workflows permission), teammates' emails in preview Access policy,
   R2 skipped (payment method), Phase 6 secrets + migration 0002 (Bilal).
+
+- Account linking 2026-12-10 (Bilal approved, no duplication): one user
+  account links both Google + GitHub via new `user_identities` table
+  (migration `0003_account_linking.sql`, 5 single D1 queries in
+  docs/SECRETS.md; Bilal applied 0002 all 7 queries 2026-12-10, 0003
+  pending his D1 console run). Logged-in user sees Connect GitHub /
+  Connect Google in navbar (connected state shown); connect flow is
+  signed-state + same-session verified, links to SAME user id (history/
+  reports/agent pairing unchanged), GitHub token encrypted as before so
+  Google-origin accounts get private-repo audit after connecting.
+  Verified-email login dedupes into existing account (Google
+  email_verified / GitHub primary verified from /user/emails only);
+  unverified/missing email never auto-merges; identity owned by a
+  different account is refused (409, clear error), never stolen.
+  Until 0003 applied: login disabled+reason, no crash, public audit
+  works (same pattern as 0002). Tests: account-linking.test.ts (6).
+
+- All-three auth 2026-12-10 (Bilal approved: email-password + Google +
+  GitHub, ONE account no duplication): email signup/login/logout,
+  PBKDF2-HMAC-SHA256 100k + unique salt, 12-128 char policy, generic
+  errors (no enumeration), per-IP + per-email rate limit, Turnstile when
+  configured. Verification (24h) + reset (1h) hashed one-time tokens via
+  Gmail SMTP; email login enabled only with APP_SECRET + Gmail secrets;
+  UNVERIFIED email accounts cannot log in. Verified-email dedupe only
+  into accounts that verified the same email (unverified signup cannot
+  capture OAuth account). Logged-in Connect Google/GitHub + Set/change
+  password on same account; identity owned by another account refused.
+  Authorization: history/reports owner-only, jobs owner-bound (agent
+  token claims only its owner's + legacy unowned jobs), session cookie
+  HttpOnly/Secure/SameSite=Lax, logout + password reset invalidate
+  server sessions, no admin role. Migration
+  `0004_email_password.sql` (email_credentials, auth_tokens,
+  agent_jobs.user_id; 5 single D1 queries in docs/SECRETS.md) — Bilal
+  must run 0003 + 0004 one by one. Until migrations/secrets: generic
+  "Login coming soon.", public audit works, AUTH_REQUIRED stays off.
+  Pre-launch fixes live (5fd254e): no secret names/paths publicly,
+  privacy subprocessors + retention, Last updated dates; grievance
+  officer name + working contact email still needed from Bilal.
+- Coding remaining after all-three auth: NONE planned. Remaining is
+  testing/debugging + manual: Bilal D1 migrations 0003+0004, secrets
+  setup + live login verification, AUTH_REQUIRED switch after verify,
+  real Docker sandbox verify (Bilal machine), agent release publish,
+  CI workflow manual create, teammates Access emails, grievance contact.

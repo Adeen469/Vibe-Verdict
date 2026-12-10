@@ -4,12 +4,16 @@ import { checkRateLimit } from "./rate-limit";
 import { enqueueAuditJob, handleQueueBatch } from "./audit-queue";
 import { deleteArtifact, getArtifact, putArtifact } from "./artifacts";
 import type { QueueBatchLike } from "./bindings";
-import { claimPairingCodeFor, issuePairingCodeFor, verifyAgentTokenFor } from "./agent-pairing";
+import { agentTokenOwnerFor, claimPairingCodeFor, issuePairingCodeFor, verifyAgentTokenFor } from "./agent-pairing";
 import {
-  AuthUnavailable, authConfig, buildAuthorizeUrl, clearSessionCookie,
-  clearStateCookie, completeLogin, currentUser, githubTokenFor, logout,
-  providerEnabled, publicUser, sessionCookie, type Provider,
+  AuthConflict, AuthUnavailable, EmailNotVerified, GENERIC_AUTH_MESSAGE,
+  InvalidCredentials, authConfig, buildAuthorizeUrl, clearSessionCookie,
+  clearStateCookie, completeLogin, currentUser, forgotPassword, githubTokenFor,
+  loginEmail, logout, providerEnabled, publicUser, resendVerification,
+  resetPassword, sessionCookie, setPasswordForUser, signupEmail,
+  verifyEmailToken, type OAuthProvider,
 } from "./auth";
+import { sha256Hex } from "./crypto-util";
 import { emailConfig, reportEmailText, sendEmail } from "./email";
 import { captureError, parseDsn } from "./sentry";
 import { turnstileEnabled, verifyTurnstile } from "./turnstile";
@@ -66,6 +70,7 @@ export default {
           queue: !!env.AUDIT_QUEUE, r2: !!env.REPORTS_BUCKET },
         features: { authGoogle: authConfig(env).google,
           authGithub: authConfig(env).github,
+          authEmailPassword: authConfig(env).emailPassword,
           authRequired: authConfig(env).required,
           turnstile: turnstileEnabled(env), email: emailConfig(env).enabled,
           sentry: !!parseDsn(env.SENTRY_DSN) } });
@@ -73,7 +78,7 @@ export default {
     if (url.pathname === "/api/config" && req.method === "GET") {
       const a = authConfig(env);
       return json({
-        auth: { google: a.google, github: a.github, required: a.required,
+        auth: { google: a.google, github: a.github, emailPassword: a.emailPassword, required: a.required,
                 reason: a.reason },
         turnstileSiteKey: env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET
           ? env.TURNSTILE_SITE_KEY : null,
@@ -86,7 +91,7 @@ export default {
     }
     const loginMatch = url.pathname.match(/^\/api\/auth\/(google|github)$/);
     if (loginMatch && req.method === "GET") {
-      const provider = loginMatch[1] as Provider;
+      const provider = loginMatch[1] as OAuthProvider;
       if (!providerEnabled(env, provider))
         return json({ error: "Login disabled", reason: authConfig(env).reason }, 503);
       const { url: authorizeUrl, stateCookie } =
@@ -95,9 +100,24 @@ export default {
         location: authorizeUrl, "set-cookie": stateCookie,
         "cache-control": "no-store" } }));
     }
+    const connectMatch = url.pathname.match(/^\/api\/auth\/connect\/(google|github)$/);
+    if (connectMatch && req.method === "GET") {
+      const provider = connectMatch[1] as OAuthProvider;
+      if (!providerEnabled(env, provider))
+        return json({ error: "Login disabled", reason: authConfig(env).reason }, 503);
+      const user = await currentUser(env, req);
+      if (!user)
+        return json({ error: "Login required",
+          reason: "Log in first, then connect the other account to the same Vibe Verdict account." }, 401);
+      const { url: authorizeUrl, stateCookie } =
+        await buildAuthorizeUrl(env, provider, url.origin, user.id);
+      return withHeaders(new Response(null, { status: 302, headers: {
+        location: authorizeUrl, "set-cookie": stateCookie,
+        "cache-control": "no-store" } }));
+    }
     const cbMatch = url.pathname.match(/^\/api\/auth\/callback\/(google|github)$/);
     if (cbMatch && req.method === "GET") {
-      const provider = cbMatch[1] as Provider;
+      const provider = cbMatch[1] as OAuthProvider;
       if (!providerEnabled(env, provider))
         return json({ error: "Login disabled", reason: authConfig(env).reason }, 503);
       try {
@@ -107,13 +127,13 @@ export default {
         h.append("set-cookie", clearStateCookie());
         return withHeaders(new Response(null, { status: 302, headers: h }));
       } catch (e) {
-        const reason = e instanceof AuthUnavailable ? e.message
-          : "Login could not be completed. Please try again.";
+        const reason = e instanceof AuthUnavailable || e instanceof AuthConflict
+          ? e.message : "Login could not be completed. Please try again.";
         const h = new Headers({ "cache-control": "no-store" });
         h.append("set-cookie", clearStateCookie());
         return withHeaders(new Response(JSON.stringify(
           { error: "Login failed", reason }),
-          { status: 400, headers: { ...Object.fromEntries(h),
+          { status: e instanceof AuthConflict ? 409 : 400, headers: { ...Object.fromEntries(h),
             "content-type": "application/json",
             "set-cookie": clearStateCookie() } }));
       }
@@ -126,8 +146,96 @@ export default {
       const user = await currentUser(env, req);
       const a = authConfig(env);
       return json({ user: user ? publicUser(user) : null,
-        auth: { google: a.google, github: a.github, required: a.required,
+        auth: { google: a.google, github: a.github, emailPassword: a.emailPassword, required: a.required,
                 reason: a.reason } });
+    }
+
+
+    const emailAuthMatch = url.pathname.match(
+      /^\/api\/auth\/(signup|login|verify-email|resend-verification|forgot-password|reset-password|set-password)$/);
+    if (emailAuthMatch && req.method === "POST") {
+      const action = emailAuthMatch[1];
+      if (!authConfig(env).emailPassword)
+        return json({ error: "Login disabled", reason: "Login coming soon." }, 503);
+      if (!/^application\/json\s*(;|$)/i.test(req.headers.get("content-type") ?? ""))
+        return json({ error: "Content-Type must be application/json" }, 415);
+      const origin = req.headers.get("origin");
+      if (origin && origin !== url.origin)
+        return json({ error: "Forbidden" }, 403);
+      const ip = req.headers.get("cf-connecting-ip") ?? "local";
+      let body: Record<string, unknown>;
+      try {
+        const buf = await req.arrayBuffer();
+        if (buf.byteLength > 4096) throw new Error("too large");
+        body = JSON.parse(new TextDecoder().decode(buf)) as Record<string, unknown>;
+        if (typeof body !== "object" || body === null || Array.isArray(body))
+          throw new Error("bad body");
+      } catch { return json({ error: "Invalid request" }, 400); }
+      // Brute-force protection: per-IP and per-IP+email rate limits.
+      const emailKey = typeof body.email === "string"
+        ? await sha256Hex(body.email.trim().toLowerCase()) : "none";
+      for (const key of [`auth:${ip}`, `auth:${ip}:${emailKey}`]) {
+        const gate = await checkRateLimit(env, key);
+        if (!gate.ok)
+          return json({ error: "Too many attempts. Try again later." }, 429,
+            { "retry-after": String(gate.retryAfterSec) });
+      }
+      if (["signup", "login", "forgot-password", "resend-verification"].includes(action)) {
+        const ts = await verifyTurnstile(env,
+          typeof body.turnstileToken === "string" ? body.turnstileToken : undefined, ip);
+        if (!ts.ok) return json({ error: "Verification failed. Try again." }, 403);
+      }
+      try {
+        if (action === "signup") {
+          await signupEmail(env, url.origin, body.email, body.password);
+          return json({ ok: true, message: GENERIC_AUTH_MESSAGE });
+        }
+        if (action === "resend-verification") {
+          await resendVerification(env, url.origin, body.email);
+          return json({ ok: true, message: GENERIC_AUTH_MESSAGE });
+        }
+        if (action === "forgot-password") {
+          await forgotPassword(env, url.origin, body.email);
+          return json({ ok: true, message: GENERIC_AUTH_MESSAGE });
+        }
+        if (action === "verify-email") {
+          const ok = await verifyEmailToken(env, body.token);
+          return ok ? json({ ok: true, message: "Email verified. You can log in now." })
+            : json({ error: "That link is invalid or expired." }, 400);
+        }
+        if (action === "reset-password") {
+          const ok = await resetPassword(env, body.token, body.password);
+          return ok ? json({ ok: true, message: "Password updated. Log in with your new password." })
+            : json({ error: "That link is invalid or expired." }, 400);
+        }
+        if (action === "login") {
+          const { user, sessionToken } = await loginEmail(env, body.email, body.password);
+          return json({ ok: true, user: publicUser(user) }, 200,
+            { "set-cookie": sessionCookie(sessionToken) });
+        }
+        // set-password: logged-in user adds/changes password on SAME account
+        const user = await currentUser(env, req);
+        if (!user) return json({ error: "Login required" }, 401);
+        const r = await setPasswordForUser(env, url.origin, user, body.password,
+          body.currentPassword, body.email);
+        return json({ ok: true, verificationRequired: r.verificationRequired,
+          message: r.verificationRequired
+            ? "Password set. Verify your email using the link we sent before using it to log in."
+            : "Password set on your account." });
+      } catch (e) {
+        if (e instanceof InvalidCredentials)
+          return json({ error: e.message }, 401);
+        if (e instanceof EmailNotVerified)
+          return json({ error: e.message }, 403);
+        if (e instanceof AuthConflict)
+          return json({ error: e.message }, 409);
+        if (e instanceof AuthUnavailable)
+          return json({ error: "Login disabled", reason: "Login coming soon." }, 503);
+        if (e instanceof Error && /valid email|Password must|too weak/.test(e.message))
+          return json({ error: e.message }, 400);
+        await captureError(env, e, "email-auth");
+        return json({ error: "Something went wrong. Try again." }, 502);
+      }
     }
 
     if (url.pathname === "/api/audit") {
@@ -151,7 +259,7 @@ export default {
       if (authConfig(env).required && !user)
         return json({ error: "Login required",
           reason: authConfig(env).reason ??
-            "Registration is compulsory — log in with Google or GitHub first." }, 401);
+            "Registration is compulsory — log in first." }, 401);
       const ts = await verifyTurnstile(env, parsed.turnstileToken, ip);
       if (!ts.ok) return json({ error: ts.reason ?? "Turnstile verification failed" }, 403);
       try {
@@ -204,9 +312,9 @@ export default {
     }
 
     const store = getStore(env);
-    const agentAuthed = async () => {
+    const agentOwner = async () => {
       const auth = req.headers.get("authorization") ?? "";
-      return verifyAgentTokenFor(env, auth.startsWith("Bearer ") ? auth.slice(7) : null);
+      return agentTokenOwnerFor(env, auth.startsWith("Bearer ") ? auth.slice(7) : null);
     };
     const readJson = async (max: number) => {
       const buf = await req.arrayBuffer();
@@ -216,9 +324,13 @@ export default {
     if (url.pathname === "/api/jobs" && req.method === "POST") {
       const ip = req.headers.get("cf-connecting-ip") ?? "local";
       if (!(await checkRateLimit(env, ip)).ok) return json({ error: "Rate limit exceeded" }, 429);
+      const jobUser = await currentUser(env, req);
+      if (authConfig(env).required && !jobUser)
+        return json({ error: "Login required", reason: authConfig(env).reason }, 401);
       try {
         const parsed = parseAuditRequest(await readJson(4096));
         const job = { id: newId(), kind: parsed.kind, target: parsed.target,
+          userId: jobUser?.id ?? null,
           status: "queued" as const, result: null, createdAt: new Date().toISOString(),
           claimedAt: null, finishedAt: null };
         await store.createJob(job);
@@ -227,26 +339,31 @@ export default {
       } catch (e) { return json({ error: e instanceof Error ? e.message : "Invalid request" }, 400); }
     }
     if (url.pathname === "/api/agent/jobs/claim" && req.method === "POST") {
-      if (!(await agentAuthed())) return json({ error: "Unauthorized" }, 401);
-      const job = await store.claimJob(new Date().toISOString());
+      const owner = await agentOwner();
+      if (owner === undefined) return json({ error: "Unauthorized" }, 401);
+      const job = await store.claimJob(new Date().toISOString(), owner);
       return job ? json({ job: { id: job.id, kind: job.kind, target: job.target } })
                  : json({ job: null });
     }
     const resultMatch = url.pathname.match(/^\/api\/agent\/jobs\/([0-9a-f-]{36})\/result$/);
     if (resultMatch && req.method === "POST") {
-      if (!(await agentAuthed())) return json({ error: "Unauthorized" }, 401);
+      const owner = await agentOwner();
+      if (owner === undefined) return json({ error: "Unauthorized" }, 401);
       try {
         const body = await readJson(262_144);
         if (typeof body.ok !== "boolean" || !("result" in body))
           return json({ error: "Body must be {ok: boolean, result}" }, 400);
-        const done = await store.finishJob(resultMatch[1], body.ok, body.result, new Date().toISOString());
+        const done = await store.finishJob(resultMatch[1], body.ok, body.result, new Date().toISOString(), owner);
         return done ? json({ ok: true }) : json({ error: "Job not in claimed state" }, 409);
       } catch (e) { return json({ error: e instanceof Error ? e.message : "Invalid request" }, 400); }
     }
     const jobMatch = url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})$/);
     if (jobMatch && req.method === "GET") {
       const job = await store.getJob(jobMatch[1]);
-      return job ? json(job) : json({ error: "Not found" }, 404);
+      const user = await currentUser(env, req);
+      if (!job || (job.userId && job.userId !== user?.id))
+        return json({ error: "Not found" }, 404);
+      return json(job);
     }
     const artifactMatch = url.pathname.match(
       /^\/api\/artifacts\/([0-9a-f-]{36})\/(screenshot\.png|screenshot\.jpg|report\.pdf)$/);

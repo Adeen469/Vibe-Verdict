@@ -8,20 +8,20 @@ import { randomHex, sha256Hex } from "./crypto-util";
 import type { D1Like } from "./store";
 import type { Env } from "./types";
 
-const codes = new Map<string, { expires: number; claimed: boolean }>();
-const tokenHashes = new Set<string>();
+const codes = new Map<string, { expires: number; claimed: boolean; userId: string | null }>();
+const tokenHashes = new Map<string, string | null>();
 const CODE_TTL_MS = 10 * 60_000;
 const codeHash = (code: string) => sha256Hex(`vv-pair:${code}`);
 const newCode = () =>
   String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
 
 // --- in-memory (fallback / unit tests) -------------------------------------
-export function issuePairingCode(now = Date.now()): { code: string; expiresAt: string } {
+export function issuePairingCode(now = Date.now(), userId: string | null = null): { code: string; expiresAt: string } {
   for (const [k, v] of codes) if (v.expires < now) codes.delete(k);
   let code = "";
   do { code = newCode(); } while (codes.has(code));
   const expires = now + CODE_TTL_MS;
-  codes.set(code, { expires, claimed: false });
+  codes.set(code, { expires, claimed: false, userId });
   return { code, expiresAt: new Date(expires).toISOString() };
 }
 
@@ -33,13 +33,18 @@ export async function claimPairingCode(code: string, now = Date.now()): Promise<
   entry.claimed = true;
   codes.delete(code);
   const token = randomHex(32);
-  tokenHashes.add(await sha256Hex(token));
+  tokenHashes.set(await sha256Hex(token), entry.userId);
   return token;
 }
 
 export async function verifyAgentToken(token: string | null): Promise<boolean> {
-  if (!token || !/^[0-9a-f]{64}$/.test(token)) return false;
-  return tokenHashes.has(await sha256Hex(token));
+  return (await agentTokenOwnerMemory(token)) !== undefined;
+}
+async function agentTokenOwnerMemory(
+  token: string | null): Promise<string | null | undefined> {
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return undefined;
+  const hash = await sha256Hex(token);
+  return tokenHashes.has(hash) ? tokenHashes.get(hash)! : undefined;
 }
 
 // --- D1-backed (production) -------------------------------------------------
@@ -63,7 +68,7 @@ async function insertWithOptionalUser(
 export async function issuePairingCodeFor(
   env: Env, userId: string | null = null, now = Date.now(),
 ): Promise<{ code: string; expiresAt: string; storage: "d1" | "memory" }> {
-  if (!env.DB) return { ...issuePairingCode(now), storage: "memory" };
+  if (!env.DB) return { ...issuePairingCode(now, userId), storage: "memory" };
   const expiresAt = new Date(now + CODE_TTL_MS).toISOString();
   await env.DB.prepare("DELETE FROM pairing_codes WHERE expires_at < ?")
     .bind(new Date(now).toISOString()).run().catch(() => {});
@@ -108,12 +113,27 @@ export async function claimPairingCodeFor(
 }
 
 export async function verifyAgentTokenFor(env: Env, token: string | null): Promise<boolean> {
-  if (!token || !/^[0-9a-f]{64}$/.test(token)) return false;
-  if (!env.DB) return verifyAgentToken(token);
+  return (await agentTokenOwnerFor(env, token)) !== undefined;
+}
+/** Owner user id for an agent token; null = unbound/legacy token,
+ *  undefined = invalid/revoked. Agent may only claim its owner's jobs
+ *  (plus legacy unowned jobs). */
+export async function agentTokenOwnerFor(
+  env: Env, token: string | null,
+): Promise<string | null | undefined> {
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return undefined;
+  if (!env.DB) return agentTokenOwnerMemory(token);
   try {
     const row = await env.DB.prepare(
-      "SELECT token_hash FROM agent_tokens WHERE token_hash=? AND revoked=0",
-    ).bind(await sha256Hex(token)).first();
-    return !!row;
-  } catch { return false; }
+      "SELECT token_hash, user_id FROM agent_tokens WHERE token_hash=? AND revoked=0",
+    ).bind(await sha256Hex(token)).first<{ user_id: string | null }>();
+    return row ? row.user_id ?? null : undefined;
+  } catch {
+    try { // pre-0002 schema: no user_id column
+      const row = await env.DB.prepare(
+        "SELECT token_hash FROM agent_tokens WHERE token_hash=? AND revoked=0",
+      ).bind(await sha256Hex(token)).first();
+      return row ? null : undefined;
+    } catch { return undefined; }
+  }
 }
