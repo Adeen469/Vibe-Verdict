@@ -4,9 +4,16 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:Inter,system-ui,sans-serif;line-height:1.55}
 h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;line-height:1.15}
 code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
-a{color:inherit}header,main,footer{width:100%;margin:0;padding:20px 24px}
-header{display:flex;align-items:center;gap:12px}header .logo{width:52px;height:43px;background:transparent;flex:none;color:var(--fg)}
-header nav{margin-left:auto;display:flex;gap:16px;align-items:center}
+a{color:inherit}main,footer{width:100%;margin:0;padding:20px 24px}
+.navbar{position:sticky;top:0;z-index:50;width:100%;margin:0;padding:10px 24px;display:flex;align-items:center;gap:12px;background:color-mix(in srgb,var(--bg) 88%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
+.brand{display:inline-flex;align-items:center;border-radius:10px;line-height:0}
+.navbar .logo{width:52px;height:43px;background:transparent;flex:none;color:var(--fg)}
+.primary-nav{margin-left:auto;display:flex;gap:6px;align-items:center}
+.nav-link{text-decoration:none;padding:8px 12px;border-radius:10px;font-weight:600}
+.nav-link:hover{background:var(--card)}
+.nav-link.active{background:var(--card);box-shadow:inset 0 -3px 0 var(--pass)}
+.nav-toggle{display:none;margin-left:auto;padding:10px;border-radius:10px}
+.nav-toggle span{display:block;width:22px;height:2px;background:var(--fg);margin:5px 0;border-radius:2px}
 button,input{font:inherit}button{cursor:pointer;border:1px solid var(--border);background:var(--card);color:var(--fg);border-radius:10px;padding:10px 16px}
 button.primary{background:var(--fg);color:var(--bg);font-weight:700}
 :focus-visible{outline:3px solid var(--pass);outline-offset:2px}
@@ -18,4 +25,4 @@ form{display:flex;gap:8px;flex-wrap:wrap}input[type=text]{flex:1;min-width:min(2
 .sev-critical,.sev-high{color:var(--fail)}.sev-medium,.sev-low{color:var(--warn)}.sev-pass{color:var(--pass)}.sev-untested{color:var(--invalid)}
 .finding{border-top:1px solid var(--border);padding:12px 0}.finding p{margin:4px 0}
 footer{color:var(--muted);font-size:.9rem}
-@media (max-width:640px){header,main,footer{padding:16px}header nav{gap:10px}}
+@media (max-width:640px){main,footer{padding:16px}.navbar{padding:8px 16px;flex-wrap:wrap}.nav-toggle{display:block}.primary-nav{display:none;width:100%;margin-left:0;flex-direction:column;align-items:stretch;padding:8px 0 12px}.primary-nav.open{display:flex}.nav-link{padding:12px}.primary-nav #theme-toggle{align-self:flex-start;margin:4px 0 0 12px}}

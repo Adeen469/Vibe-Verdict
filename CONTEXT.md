@@ -109,3 +109,9 @@ Last updated: 2026-12-10 (header logo fix session)
   Verdict" text hataya (aria-label rakha), layout full-width
   (960px max-width container hataya; header/main/footer width:100%,
   24px side padding, mobile 16px).
+- Proper navbar 2026-12-10 (Bilal): sticky full-width top navbar,
+  logo left (43px height, exact design, theme-inverting, no wordmark),
+  Audit/Privacy/Terms + Theme toggle right, subtle bottom border +
+  theme-aware translucent blur background, active link state
+  (aria-current), mobile hamburger (aria-expanded/controls, Escape
+  closes), visible keyboard focus. Teeno pages consistent.
