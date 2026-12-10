@@ -5,7 +5,7 @@
 h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;line-height:1.15}
 code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
 a{color:inherit}header,main,footer{max-width:960px;margin:auto;padding:20px}
-header{display:flex;align-items:center;gap:12px}header .logo{width:48px;height:48px;background:transparent;flex:none}header .logo-v{stroke:var(--fg)}header .logo-check{stroke:var(--pass)}
+header{display:flex;align-items:center;gap:12px}header .logo{width:58px;height:48px;background:transparent;flex:none;color:var(--fg)}
 header nav{margin-left:auto;display:flex;gap:16px;align-items:center}
 button,input{font:inherit}button{cursor:pointer;border:1px solid var(--border);background:var(--card);color:var(--fg);border-radius:10px;padding:10px 16px}
 button.primary{background:var(--fg);color:var(--bg);font-weight:700}

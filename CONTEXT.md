@@ -99,3 +99,8 @@ Last updated: 2026-12-10 (header logo fix session)
   optional (Bilal Wrangler prompt me), koi credential chat me nahi.
 
 - Logo 48px + cache-bust (?v=3) 2026-12-10.
+- LOGO DESIGN MUST NOT CHANGE (Bilal, 2026-12-10): header logo uski
+  uploaded traced logo.svg ki exact paths hai (geometric V + green
+  check). Sirf cream background hataya, dark V theme-aware
+  (light #0a071f / dark #fcf9f0 via currentColor), green check green,
+  transparent, 48px height. Logo kabhi redraw/redesign mat karo.
