@@ -42,12 +42,14 @@ export function assertPublicUrl(raw: string): URL {
   if (v4) {
     if (isPrivateIpv4(v4)) throw new Error("Private/reserved IP addresses are not allowed");
   } else if (host.includes(":")) {
-    // IPv6 literal: allow only global unicast (2000::/3), block loopback,
-    // link-local, unique-local, and IPv4-mapped forms.
+    // IPv6 literal: allow ONLY global unicast 2000::/3 (first hextet
+    // 2000-3fff), excluding documentation 2001:db8::/32. This blocks
+    // loopback, link/site-local, unique-local, multicast, NAT64,
+    // benchmarking and IPv4-mapped forms in any notation.
     const h = host.replace(/^\[|\]$/g, "");
-    if (h === "::1" || h === "::" || h.startsWith("fe8") || h.startsWith("fe9") ||
-        h.startsWith("fea") || h.startsWith("feb") || h.startsWith("fc") ||
-        h.startsWith("fd") || h.includes("::ffff:"))
+    const first = h.split(":")[0];
+    const firstVal = first === "" ? 0 : parseInt(first, 16);
+    if (!(firstVal >= 0x2000 && firstVal <= 0x3fff) || h.startsWith("2001:db8:") || h === "2001:db8::")
       throw new Error("Private/reserved IP addresses are not allowed");
   } else if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) {
     throw new Error("Numeric hostnames are not allowed");
@@ -73,16 +75,20 @@ export async function safeFetch(
   const maxRedirects = opts.maxRedirects ?? 5;
   let current = assertPublicUrl(raw).toString();
   const start = Date.now();
+  const deadline = start + timeoutMs; // total budget across all hops
   for (let hop = 0; ; hop++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error("Fetch timed out");
     const res = await fetch(current, {
       method: opts.method ?? "GET",
       redirect: "manual",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(remaining),
       headers: { "user-agent": "VibeVerdict-Phase1-Audit/0.1 (+fetch-based checks)" },
     });
     const loc = res.headers.get("location");
     if ([301, 302, 303, 307, 308].includes(res.status) && loc) {
       if (hop >= maxRedirects) throw new Error("Too many redirects");
+      await res.body?.cancel().catch(() => {});
       current = assertPublicUrl(new URL(loc, current).toString()).toString();
       continue;
     }

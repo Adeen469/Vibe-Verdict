@@ -1,0 +1,15 @@
+{
+  "bin": {
+    "vibe-agent": "src/cli.mjs"
+  },
+  "dependencies": {
+    "@vibe-verdict/adapters": "*"
+  },
+  "name": "@vibe-verdict/agent",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

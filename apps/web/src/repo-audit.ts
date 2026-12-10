@@ -20,7 +20,10 @@ export function parseRepo(raw: string): { owner: string; repo: string } {
   let s = raw.trim().replace(/\.git$/, "");
   const m = s.match(/github\.com[/:]([\w.-]+)\/([\w.-]+)/) ?? s.match(/^([\w.-]+)\/([\w.-]+)$/);
   if (!m) throw new Error("Enter a GitHub repo as owner/repo or a github.com URL");
-  return { owner: m[1], repo: m[2] };
+  const [, owner, repo] = m;
+  if (owner === "." || owner === ".." || repo === "." || repo === ".." || owner.startsWith("-") || repo.startsWith("."))
+    throw new Error("Enter a GitHub repo as owner/repo or a github.com URL");
+  return { owner, repo };
 }
 
 async function gh(env: Env, path: string): Promise<Response> {
@@ -36,7 +39,7 @@ async function gh(env: Env, path: string): Promise<Response> {
 }
 
 async function fileText(env: Env, owner: string, repo: string, path: string): Promise<string | null> {
-  const res = await gh(env, `/repos/${owner}/${repo}/contents/${encodeURIComponent(path)}`);
+  const res = await gh(env, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${path.split("/").map(encodeURIComponent).join("/")}`);
   if (!res.ok) return null;
   const data = (await res.json()) as { content?: string; encoding?: string; size?: number };
   if (!data.content || (data.size ?? 0) > 262_144) return null;
@@ -50,13 +53,13 @@ export async function auditRepo(raw: string, env: Env): Promise<AuditReport> {
   const add = (category: string, severity: Finding["severity"], title: string, evidence: string, fix: string) =>
     findings.push({ category, severity, title, evidence, fix });
 
-  const metaRes = await gh(env, `/repos/${owner}/${repo}`);
+  const metaRes = await gh(env, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`);
   if (metaRes.status === 404)
     throw new Error("Repo not found (private repos need GitHub auth — Phase 6)");
   if (!metaRes.ok) throw new Error(`GitHub API error (HTTP ${metaRes.status})`);
   const meta = (await metaRes.json()) as { default_branch: string; private: boolean };
 
-  const treeRes = await gh(env, `/repos/${owner}/${repo}/git/trees/${meta.default_branch}?recursive=1`);
+  const treeRes = await gh(env, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(meta.default_branch)}?recursive=1`);
   const tree = treeRes.ok
     ? ((await treeRes.json()) as { tree: { path: string; type: string }[]; truncated?: boolean })
     : { tree: [], truncated: true };

@@ -1,6 +1,7 @@
 import { auditRepo } from "./repo-audit";
 import { auditUrl } from "./url-audit";
 import { allowRequest } from "./rate-limit";
+import { claimPairingCode, issuePairingCode, verifyAgentToken } from "./agent-pairing";
 import type { Env } from "./types";
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -46,7 +47,7 @@ export default {
 
     if (url.pathname === "/api/audit") {
       if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-      if (!(req.headers.get("content-type") ?? "").includes("application/json"))
+      if (!/^application\/json\s*(;|$)/i.test(req.headers.get("content-type") ?? ""))
         return json({ error: "Content-Type must be application/json" }, 415);
       const ip = req.headers.get("cf-connecting-ip") ?? "local";
       const gate = allowRequest(ip);
@@ -54,8 +55,9 @@ export default {
         return json({ error: "Rate limit exceeded" }, 429, { "retry-after": String(gate.retryAfterSec) });
       let parsed: { kind: "url" | "repo"; target: string };
       try {
-        const text = await req.text();
-        if (text.length > 4096) throw new Error("Request body too large");
+        const buf = await req.arrayBuffer();
+        if (buf.byteLength > 4096) throw new Error("Request body too large");
+        const text = new TextDecoder().decode(buf);
         parsed = parseAuditRequest(JSON.parse(text));
       } catch (e) {
         return json({ error: e instanceof Error ? e.message : "Invalid request" }, 400);
@@ -70,6 +72,27 @@ export default {
         const clientError = /^(Invalid URL|Only |URLs with|That host|Private\/|Numeric|A public|Enter a|Repo not found|Too many)/.test(msg);
         return json({ error: clientError ? msg : "Audit could not be completed" }, clientError ? 400 : 502);
       }
+    }
+    if (url.pathname === "/api/agent/pair/code" && req.method === "POST") {
+      const ip = req.headers.get("cf-connecting-ip") ?? "local";
+      if (!allowRequest(ip).ok) return json({ error: "Rate limit exceeded" }, 429);
+      return json(issuePairingCode());
+    }
+    if (url.pathname === "/api/agent/pair/claim" && req.method === "POST") {
+      const ip = req.headers.get("cf-connecting-ip") ?? "local";
+      if (!allowRequest(ip).ok) return json({ error: "Rate limit exceeded" }, 429);
+      try {
+        const buf = await req.arrayBuffer();
+        if (buf.byteLength > 1024) throw new Error("Invalid pairing code");
+        const body = JSON.parse(new TextDecoder().decode(buf)) as { code?: unknown };
+        if (typeof body.code !== "string") throw new Error("Invalid pairing code");
+        return json({ token: await claimPairingCode(body.code) });
+      } catch { return json({ error: "Invalid or expired pairing code" }, 400); }
+    }
+    if (url.pathname === "/api/agent/whoami") {
+      const auth = req.headers.get("authorization") ?? "";
+      const ok = await verifyAgentToken(auth.startsWith("Bearer ") ? auth.slice(7) : null);
+      return ok ? json({ ok: true, agent: true }) : json({ error: "Unauthorized" }, 401);
     }
     if (url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
     if (!env.ASSETS) return json({ error: "Assets binding missing" }, 500);

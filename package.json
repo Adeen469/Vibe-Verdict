@@ -3,11 +3,16 @@
   "private": true,
   "version": "0.1.0",
   "workspaces": [
-    "apps/web"
+    "apps/web",
+    "apps/agent",
+    "packages/adapters",
+    "packages/test-runners",
+    "packages/report"
   ],
   "scripts": {
     "test": "npm -w @vibe-verdict/web test",
     "build": "npm -w @vibe-verdict/web run build",
-    "typecheck": "npm -w @vibe-verdict/web run typecheck"
+    "typecheck": "npm -w @vibe-verdict/web run typecheck",
+    "test:all": "npm test && npm -w @vibe-verdict/agent test && npm -w @vibe-verdict/adapters test && npm -w @vibe-verdict/test-runners test && npm -w @vibe-verdict/report test"
   }
 }

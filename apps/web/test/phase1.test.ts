@@ -67,3 +67,37 @@ describe("repo parsing + scoring + rate limit", () => {
     expect(allowRequest(ip, 1_000_000).ok).toBe(false);
   });
 });
+
+describe("security hardening regressions", () => {
+  it.each([
+    "http://[::1]/", "http://[fe80::1]/", "http://[fec0::1]/",
+    "http://[fd00::1]/", "http://[::ffff:127.0.0.1]/",
+    "http://[0:0:0:0:0:ffff:7f00:1]/", "http://[64:ff9b::a9fe:a9fe]/",
+    "http://[2001:db8::1]/", "http://[ff02::1]/",
+  ])("blocks non-global IPv6 %s", (u) => {
+    expect(() => assertPublicUrl(u)).toThrow();
+  });
+  it("allows global IPv6", () => {
+    expect(assertPublicUrl("https://[2606:4700:4700::1111]/").hostname).toContain("2606");
+  });
+  it("rejects dot-segment repo names", () => {
+    expect(() => parseRepo("../..")).toThrow();
+    expect(() => parseRepo("owner/..")).toThrow();
+  });
+});
+
+import { claimPairingCode, issuePairingCode, verifyAgentToken } from "../src/agent-pairing";
+describe("agent pairing", () => {
+  it("issues, claims once, verifies token", async () => {
+    const { code } = issuePairingCode();
+    expect(code).toMatch(/^\d{6}$/);
+    const token = await claimPairingCode(code);
+    expect(await verifyAgentToken(token)).toBe(true);
+    expect(await verifyAgentToken("0".repeat(64))).toBe(false);
+    await expect(claimPairingCode(code)).rejects.toThrow();
+  });
+  it("rejects expired codes", async () => {
+    const { code } = issuePairingCode(1_000_000);
+    await expect(claimPairingCode(code, 1_000_000 + 11 * 60_000)).rejects.toThrow();
+  });
+});

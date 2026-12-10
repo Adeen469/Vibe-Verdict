@@ -15,6 +15,9 @@ export function allowRequest(ip: string, now = Date.now()): { ok: boolean; retry
   }
   b.tokens -= 1;
   buckets.set(ip, b);
-  if (buckets.size > 10_000) buckets.clear(); // bound memory
+  if (buckets.size > 10_000) {
+    // Evict oldest entries only — clearing all would reset every limit.
+    for (const k of buckets.keys()) { buckets.delete(k); if (buckets.size <= 9_000) break; }
+  }
   return { ok: true, retryAfterSec: 0 };
 }

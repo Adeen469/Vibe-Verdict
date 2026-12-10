@@ -1,0 +1,67 @@
+# Vibe Verdict — Project Context
+
+Last updated: 2026-12-10 (night build session)
+
+## Kya banana hai (plan / decisions)
+
+- Free website-audit tool for vibe-coders: deployed URL ya undeployed
+  GitHub repo do, har category ka alag score + overall verdict
+  (85+ Ready, 60–84 Needs Work, <60 Do Not Launch, Critical = Do Not Launch).
+- Architecture (budget 0, no paid domain): Cloudflare website/API,
+  local agent (user machine, Docker sandbox) heavy tests ke liye,
+  GitHub Actions fallback (user ke apne 2000 free minutes/month).
+- Final logo: exact-theme geometric V outline + green checkmark on cream
+  (NOT shield/circuit). Palette: bg `#fcf9f0`, fg `#0a071f`,
+  pass `#0e8f48`, failed `#fc100d`, invalid `#d3494e`, warning yellow.
+  Fonts: Space Grotesk / Inter / JetBrains Mono. Light + dark theme.
+- Reports private, 72h retention, user-deletable. Registration compulsory
+  lekin auth sirf Phase 6 me, Bilal ke kehne par.
+- Landing copy sirf wahi promise kare jo us phase me actually chalta hai.
+- Full plan: `VIBE-VERDICT-FINAL-PLAN.md` v1.1 (goal files me).
+
+## Kya bana hai (done)
+
+- 2026-12-10 Phase 1 built + pushed (commit `bcb67fe`): Cloudflare Worker
+  UI (light/dark, logo SVG, legal pages), fetch-based URL audit
+  (headers/HTTPS/SEO/robots/sitemap/link crawl ≤20/mixed content/response
+  time), public repo static audit via GitHub REST (secrets redacted,
+  .env Critical, >100 files limit report me stated), SSRF guard,
+  rate limit, security headers/CSP, scoring. 28/28 tests.
+- 2026-12-10 Preview deployed by Bilal:
+  https://vibe-verdict-preview.mr-adeen469.workers.dev
+  (Cloudflare Access gate verified working 2026-12-10 ~06:33 IST —
+  URL ab Access sign-in page dikhata hai, public readable nahi.
+  Teammates ke liye unke emails Access policy me add karne honge,
+  warna sirf Cloudflare account members login kar payenge.)
+- 2026-12-10 Phase 1 security fixes: dev deps updated
+  (vitest 5.1.2, wrangler 4.172.1, workers-types 5.x), wrangler
+  `preview_urls=false` + env-specific build (name/env warnings gone),
+  IPv6 SSRF strict global-unicast-only, total fetch deadline across
+  redirects, repo name validation + path encoding, rate-limit eviction
+  fix, strict content-type + byte-capped body. 39/39 tests.
+
+- 2026-12-10 Phase 2 agent MVP (local, push approval pending):
+  `apps/agent` CLI (pair/doctor/run), Docker sandbox runner with caps
+  (2 CPU/4GB, cap-drop ALL, read-only, 127.0.0.1 only, cleanup),
+  adapters for Node/React-Vite/Next/Express, pairing API in Worker
+  (6-digit/10min, hashed token; in-memory scaffold, D1 Phase 5).
+  Real Docker run unverified (VM pe Docker nahi).
+- 2026-12-10 Phase 3 runners (local): endpoint security, load/stress
+  (hard caps 100/200 VU, 5min, sandbox-only target guard, same-cores
+  caveat), disaster checks via hooks (untested+reason, no fake pass).
+- 2026-12-10 Phase 4 report (local): templated AI fix prompt,
+  re-test comparison, client-side PDF generator; web UI me Copy AI
+  fix prompt + Download PDF + comparison wired. Total 78 tests pass.
+
+## Kya banana baki hai (remaining + blockers)
+
+- Push: GitHub write approval timeout ho gaya tha (Bilal away) —
+  approval milte hi saara local kaam push hoga, preview auto-deploy.
+- Phase 2 baki: agent binaries packaging (Win/Linux), real Docker
+  verification, Lighthouse/browser tests, job queue claim/result.
+- Phase 4 baki: Python/DB adapters, dashboard history (D1).
+- Phase 6 (Bilal ke explicit kehne par hi): Google/GitHub auth, private
+  repos, dedicated Gmail + App Password email reports, Turnstile/Sentry.
+- Blockers: teammates ke emails Cloudflare Access policy me add karna
+  (Bilal dashboard), GITHUB_PAT secret
+  optional (Bilal Wrangler prompt me), koi credential chat me nahi.

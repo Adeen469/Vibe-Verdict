@@ -1,0 +1,13 @@
+{
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "main": "src/index.mjs",
+  "name": "@vibe-verdict/adapters",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}
