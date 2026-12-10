@@ -1,6 +1,9 @@
 import { auditRepo } from "./repo-audit";
 import { auditUrl } from "./url-audit";
-import { allowRequest } from "./rate-limit";
+import { checkRateLimit } from "./rate-limit";
+import { enqueueAuditJob, handleQueueBatch } from "./audit-queue";
+import { deleteArtifact, getArtifact, putArtifact } from "./artifacts";
+import type { QueueBatchLike } from "./bindings";
 import { claimPairingCode, issuePairingCode, verifyAgentToken } from "./agent-pairing";
 import type { Env } from "./types";
 import { RETENTION_MS, getStore, newId } from "./store";
@@ -44,14 +47,16 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === "/api/health")
-      return json({ ok: true, phase: 1, service: "vibe-verdict" });
+      return json({ ok: true, phase: 1, service: "vibe-verdict",
+        bindings: { db: !!env.DB, kv: !!env.RATE_LIMIT_KV,
+          queue: !!env.AUDIT_QUEUE, r2: !!env.REPORTS_BUCKET } });
 
     if (url.pathname === "/api/audit") {
       if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
       if (!/^application\/json\s*(;|$)/i.test(req.headers.get("content-type") ?? ""))
         return json({ error: "Content-Type must be application/json" }, 415);
       const ip = req.headers.get("cf-connecting-ip") ?? "local";
-      const gate = allowRequest(ip);
+      const gate = await checkRateLimit(env, ip);
       if (!gate.ok)
         return json({ error: "Rate limit exceeded" }, 429, { "retry-after": String(gate.retryAfterSec) });
       let parsed: { kind: "url" | "repo"; target: string };
@@ -84,12 +89,12 @@ export default {
     }
     if (url.pathname === "/api/agent/pair/code" && req.method === "POST") {
       const ip = req.headers.get("cf-connecting-ip") ?? "local";
-      if (!allowRequest(ip).ok) return json({ error: "Rate limit exceeded" }, 429);
+      if (!(await checkRateLimit(env, ip)).ok) return json({ error: "Rate limit exceeded" }, 429);
       return json(issuePairingCode());
     }
     if (url.pathname === "/api/agent/pair/claim" && req.method === "POST") {
       const ip = req.headers.get("cf-connecting-ip") ?? "local";
-      if (!allowRequest(ip).ok) return json({ error: "Rate limit exceeded" }, 429);
+      if (!(await checkRateLimit(env, ip)).ok) return json({ error: "Rate limit exceeded" }, 429);
       try {
         const buf = await req.arrayBuffer();
         if (buf.byteLength > 1024) throw new Error("Invalid pairing code");
@@ -116,14 +121,15 @@ export default {
     };
     if (url.pathname === "/api/jobs" && req.method === "POST") {
       const ip = req.headers.get("cf-connecting-ip") ?? "local";
-      if (!allowRequest(ip).ok) return json({ error: "Rate limit exceeded" }, 429);
+      if (!(await checkRateLimit(env, ip)).ok) return json({ error: "Rate limit exceeded" }, 429);
       try {
         const parsed = parseAuditRequest(await readJson(4096));
         const job = { id: newId(), kind: parsed.kind, target: parsed.target,
           status: "queued" as const, result: null, createdAt: new Date().toISOString(),
           claimedAt: null, finishedAt: null };
         await store.createJob(job);
-        return json({ id: job.id, status: job.status }, 202);
+        const dispatch = await enqueueAuditJob(env, job);
+        return json({ id: job.id, status: job.status, dispatch }, 202);
       } catch (e) { return json({ error: e instanceof Error ? e.message : "Invalid request" }, 400); }
     }
     if (url.pathname === "/api/agent/jobs/claim" && req.method === "POST") {
@@ -148,6 +154,36 @@ export default {
       const job = await store.getJob(jobMatch[1]);
       return job ? json(job) : json({ error: "Not found" }, 404);
     }
+    const artifactMatch = url.pathname.match(
+      /^\/api\/artifacts\/([0-9a-f-]{36})\/(screenshot\.png|screenshot\.jpg|report\.pdf)$/);
+    if (artifactMatch && req.method === "PUT") {
+      const ip = req.headers.get("cf-connecting-ip") ?? "local";
+      if (!(await checkRateLimit(env, ip)).ok)
+        return json({ error: "Rate limit exceeded" }, 429);
+      const body = await req.arrayBuffer();
+      const r = await putArtifact(env.REPORTS_BUCKET, artifactMatch[1], artifactMatch[2],
+        body, req.headers.get("content-type") ?? "");
+      return r.ok ? json({ ok: true, key: r.key })
+        : json({ error: r.error, ...(r.reason ? { reason: r.reason } : {}) }, r.status);
+    }
+    if (artifactMatch && req.method === "GET") {
+      const r = await getArtifact(env.REPORTS_BUCKET, artifactMatch[1], artifactMatch[2]);
+      if (!r.ok)
+        return json({ error: r.error, ...(r.reason ? { reason: r.reason } : {}) }, r.status);
+      return withHeaders(new Response(r.body, { headers: {
+        "content-type": r.contentType, "cache-control": "private, no-store",
+        "content-disposition": artifactMatch[2].endsWith(".pdf")
+          ? `attachment; filename="${artifactMatch[2]}"` : "inline",
+      } }));
+    }
+    if (artifactMatch && req.method === "DELETE") {
+      const ip = req.headers.get("cf-connecting-ip") ?? "local";
+      if (!(await checkRateLimit(env, ip)).ok)
+        return json({ error: "Rate limit exceeded" }, 429);
+      const r = await deleteArtifact(env.REPORTS_BUCKET, artifactMatch[1], artifactMatch[2]);
+      return r.ok ? json({ ok: true })
+        : json({ error: r.error, ...(r.reason ? { reason: r.reason } : {}) }, r.status);
+    }
     if (url.pathname === "/api/history" && req.method === "GET")
       return json({ items: await store.listHistory(50) });
     const histMatch = url.pathname.match(/^\/api\/history\/([0-9a-f-]{36})$/);
@@ -162,5 +198,19 @@ export default {
     if (url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
     if (!env.ASSETS) return json({ error: "Assets binding missing" }, 500);
     return withHeaders(await env.ASSETS.fetch(req));
+  },
+  /** Cloudflare Queues consumer (AUDIT_QUEUE). Only fires when the queue
+   *  binding + consumer are configured in wrangler.toml; harmless otherwise. */
+  async queue(batch: QueueBatchLike, env: Env): Promise<void> {
+    await handleQueueBatch(batch, env);
+  },
+
+  /** Cron cleanup (hourly trigger in wrangler.toml): delete reports past
+   *  their 72h expiry and jobs older than 72h, D1 or in-memory. */
+  async scheduled(
+    controller: { scheduledTime?: number }, env: Env,
+  ): Promise<{ history: number; jobs: number }> {
+    const nowIso = new Date(controller?.scheduledTime ?? Date.now()).toISOString();
+    return getStore(env).cleanupExpired(nowIso);
   },
 };

@@ -21,5 +21,9 @@ export interface AuditReport {
 export interface Env {
   GITHUB_PAT?: string;
   DB?: import("./store").D1Like;
+  // Optional Cloudflare-max bindings — all have graceful fallbacks.
+  RATE_LIMIT_KV?: import("./bindings").KvLike;
+  AUDIT_QUEUE?: import("./bindings").QueueLike<import("./bindings").AuditJobMessage>;
+  REPORTS_BUCKET?: import("./bindings").R2Like;
   ASSETS?: { fetch: (req: Request) => Promise<Response> };
 }

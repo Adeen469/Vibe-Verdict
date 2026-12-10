@@ -115,3 +115,13 @@ Last updated: 2026-12-10 (header logo fix session)
   theme-aware translucent blur background, active link state
   (aria-current), mobile hamburger (aria-expanded/controls, Escape
   closes), visible keyboard focus. Teeno pages consistent.
+- Cloudflare-max prep 2026-12-10 (Bilal approved): optional bindings with
+  graceful fallbacks — KV `RATE_LIMIT_KV` (namespace
+  `vibe-verdict-rate-limit`, fallback in-memory limiter), Queues
+  `AUDIT_QUEUE` (queue `vibe-verdict-audit-jobs`, producer+consumer,
+  fallback direct dispatch), R2 `REPORTS_BUCKET` (bucket
+  `vibe-verdict-reports`, artifact API screenshot/PDF, fallback 503+reason),
+  Cron hourly cleanup active (72h reports/jobs, D1 or memory).
+  wrangler.toml blocks commented with exact names; steps in
+  docs/CLOUDFLARE.md. Bilal creates resources + uncomments to enable.
+  Health endpoint reports binding booleans.

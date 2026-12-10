@@ -30,6 +30,8 @@ export interface Store {
   claimJob(now: string): Promise<Job | null>;
   finishJob(id: string, ok: boolean, result: unknown, now: string): Promise<boolean>;
   getJob(id: string): Promise<Job | null>;
+  /** Cron cleanup: delete reports past expiry + jobs older than 72h. */
+  cleanupExpired(nowIso: string): Promise<{ history: number; jobs: number }>;
 }
 export const RETENTION_MS = 72 * 3600_000;
 export const newId = () => crypto.randomUUID();
@@ -63,6 +65,16 @@ class MemoryStore implements Store {
     return true;
   }
   async getJob(id: string) { return this.jobs.get(id) ?? null; }
+  async cleanupExpired(nowIso: string) {
+    const now = Date.parse(nowIso);
+    const cutoff = now - RETENTION_MS;
+    let history = 0, jobs = 0;
+    for (const [k, v] of this.history)
+      if (Date.parse(v.expiresAt) < now) { this.history.delete(k); history++; }
+    for (const [k, v] of this.jobs)
+      if (Date.parse(v.createdAt) < cutoff) { this.jobs.delete(k); jobs++; }
+    return { history, jobs };
+  }
 }
 
 type Row = Record<string, unknown>;
@@ -139,6 +151,16 @@ class D1Store implements Store {
   async getJob(id: string) {
     const r = await this.db.prepare("SELECT * FROM agent_jobs WHERE id = ?").bind(id).first<Row>();
     return r ? jobFromRow(r) : null;
+  }
+  async cleanupExpired(nowIso: string) {
+    const cutoff = new Date(Date.parse(nowIso) - RETENTION_MS).toISOString();
+    const changes = (r: unknown) =>
+      Number((r as { meta?: { changes?: number } })?.meta?.changes ?? 0) || 0;
+    const h = await this.db.prepare("DELETE FROM audits WHERE expires_at < ?")
+      .bind(nowIso).run();
+    const j = await this.db.prepare("DELETE FROM agent_jobs WHERE created_at < ?")
+      .bind(cutoff).run();
+    return { history: changes(h), jobs: changes(j) };
   }
 }
 

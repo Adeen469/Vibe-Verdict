@@ -21,3 +21,39 @@ export function allowRequest(ip: string, now = Date.now()): { ok: boolean; retry
   }
   return { ok: true, retryAfterSec: 0 };
 }
+
+// --- Optional KV-backed limiter (RATE_LIMIT_KV binding) -------------------
+// Fixed 1-minute window counter in KV so the limit is shared across
+// isolates. KV is eventually consistent, so this is approximate — good
+// enough for abuse control. Any KV error falls back to the in-memory
+// bucket above; a missing binding also uses in-memory. Deploy never breaks.
+import type { KvLike } from "./bindings";
+
+export const KV_LIMIT_PER_MINUTE = 10;
+
+export async function allowRequestKv(
+  kv: KvLike, ip: string, now = Date.now(),
+): Promise<{ ok: boolean; retryAfterSec: number }> {
+  const windowStart = Math.floor(now / 60_000);
+  const key = `rl:${ip}:${windowStart}`;
+  const raw = await kv.get(key);
+  const count = raw ? Number.parseInt(raw, 10) || 0 : 0;
+  if (count >= KV_LIMIT_PER_MINUTE)
+    return { ok: false, retryAfterSec: Math.max(1, 60 - Math.floor((now % 60_000) / 1000)) };
+  await kv.put(key, String(count + 1), { expirationTtl: 120 });
+  return { ok: true, retryAfterSec: 0 };
+}
+
+/** Rate-limit gate used by routes: KV when bound, in-memory otherwise. */
+export async function checkRateLimit(
+  env: { RATE_LIMIT_KV?: KvLike }, ip: string, now = Date.now(),
+): Promise<{ ok: boolean; retryAfterSec: number; via: "kv" | "memory" }> {
+  if (env.RATE_LIMIT_KV) {
+    try {
+      return { ...(await allowRequestKv(env.RATE_LIMIT_KV, ip, now)), via: "kv" };
+    } catch {
+      // KV unavailable — fall through to in-memory, never fail the request.
+    }
+  }
+  return { ...allowRequest(ip, now), via: "memory" };
+}
