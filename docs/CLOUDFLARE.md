@@ -54,3 +54,14 @@ Never put secret values in chat or git.
 
 Check what is bound at any time: `GET /api/health` →
 `bindings: {db, kv, queue, r2}` booleans.
+
+## Self-audit note (2026-12-10)
+Auditing our own workers.dev URL from the Worker itself needs
+`compatibility_flags = ["global_fetch_strictly_public"]` in
+`apps/web/wrangler.toml` (top level + preview + production);
+without it Cloudflare short-circuits same-account workers.dev
+fetches (error 1042 / cached 404) and the audit reports false
+404/missing-meta findings. Static assets bypass the Worker
+(`run_worker_first` only `/api/*`), so security headers for static
+HTML live in `apps/web/public/_headers` (mirrors `SECURITY_HEADERS`
+in `src/index.ts`).

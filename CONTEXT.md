@@ -135,11 +135,24 @@ Last updated: 2026-12-10 (header logo fix session)
   `vibe-verdict-audit-jobs`; wrangler.toml producer binding
   `AUDIT_QUEUE` active for preview+production, consumer PRODUCTION
   ONLY. Production site deployed live 2026-12-10
-  (https://vibe-verdict.mr-adeen469.workers.dev) but that deploy
+  (https://vibe-verdict.mr-adeen469.workers.dev); initial deploy
   failed at the trigger step: queue "already has a consumer"
   [code: 11004] because the preview worker registered as consumer
-  first (a queue allows only one consumer). Fix: preview consumer
-  removed from wrangler.toml. If production redeploy still fails the
-  same way, Bilal must delete the existing `vibe-verdict-preview`
-  consumer in Cloudflare dashboard → Compute → Queues →
-  `vibe-verdict-audit-jobs` → Bindings, then redeploy production.
+  first (a queue allows only one consumer). Resolved 2026-12-10:
+  Bilal deleted the `vibe-verdict-preview` consumer in Cloudflare
+  dashboard → Compute → Queues → `vibe-verdict-audit-jobs` →
+  Settings → Consumers, production redeploy succeeded (producer +
+  consumer + Cron triggers deployed), `/api/health` verified
+  db/kv/queue true, r2 false (R2 skipped, payment method required).
+- Self-audit false findings fixed 2026-12-10: auditing our own
+  production URL from the production Worker returned 76/100
+  (homepage 404, missing headers/meta, robots/sitemap 404) because
+  Worker fetch() to a same-account workers.dev URL is
+  short-circuited (error 1042 / cached 404) without the
+  `global_fetch_strictly_public` compatibility flag — now set in
+  wrangler.toml (top level + preview + production). Static assets
+  bypass the Worker (run_worker_first only /api/*), so
+  `apps/web/public/_headers` now carries the same security headers
+  as src/index.ts SECURITY_HEADERS for static HTML. Canonical link
+  corrected from preview URL to production URL. Regression test:
+  apps/web/test/self-audit-config.test.ts.
