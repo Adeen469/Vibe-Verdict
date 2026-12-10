@@ -38,6 +38,15 @@ export interface LoginProfile {
   name: string | null; githubTokenEnc: string | null;
 }
 const normEmail = (e: string | null) => e?.trim().toLowerCase() || null;
+/** Secrets pasted via .env/dashboard can carry stray whitespace/newlines;
+ *  trim before use so a paste artifact cannot break OAuth/HMAC. */
+export const cleanSecret = (v: string | undefined) => v?.trim() || undefined;
+const cleanEnv = (env: Env): Env => ({ ...env,
+  APP_SECRET: cleanSecret(env.APP_SECRET),
+  GOOGLE_CLIENT_ID: cleanSecret(env.GOOGLE_CLIENT_ID),
+  GOOGLE_CLIENT_SECRET: cleanSecret(env.GOOGLE_CLIENT_SECRET),
+  GITHUB_CLIENT_ID: cleanSecret(env.GITHUB_CLIENT_ID),
+  GITHUB_CLIENT_SECRET: cleanSecret(env.GITHUB_CLIENT_SECRET) });
 export const SESSION_COOKIE = "vv_session";
 export const STATE_COOKIE = "vv_oauth_state";
 export const SESSION_TTL_MS = 30 * 24 * 3600_000;
@@ -47,7 +56,8 @@ export interface AuthConfig {
   /** Why auth (or a provider) is unavailable; null when fully configured. */
   reason: string | null;
 }
-export function authConfig(env: Env): AuthConfig {
+export function authConfig(envIn: Env): AuthConfig {
+  const env = cleanEnv(envIn);
   const required = env.AUTH_REQUIRED === "true";
   const google = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.APP_SECRET);
   const github = !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.APP_SECRET);
@@ -97,6 +107,10 @@ export interface AuthStore {
 }
 export class AuthUnavailable extends Error {}
 export class AuthConflict extends Error {}
+/** Non-sensitive stage code for login diagnostics (no secrets/tokens). */
+export class LoginStageError extends Error {
+  constructor(public code: string, message: string) { super(message); this.name="LoginStageError"; }
+}
 
 // Internal detail (migrations 0002/0003 not applied) stays in docs/SECRETS.md;
 // the public reason must not leak internal paths.
@@ -601,8 +615,9 @@ export const clearStateCookie = () => cookie(STATE_COOKIE, "", 0);
 // --- OAuth start: state + PKCE verifier in an HMAC-signed HttpOnly cookie --
 interface StatePayload { p: OAuthProvider; s: string; v: string; exp: number; link?: string }
 export async function buildAuthorizeUrl(
-  env: Env, provider: OAuthProvider, origin: string, linkToUserId?: string | null,
+  envIn: Env, provider: OAuthProvider, origin: string, linkToUserId?: string | null,
 ): Promise<{ url: string; stateCookie: string }> {
+  const env = cleanEnv(envIn);
   const { verifier, challenge } = await pkcePair();
   const payload: StatePayload = {
     p: provider, s: randomHex(16), v: verifier, exp: Date.now() + 10 * 60_000,
@@ -629,8 +644,9 @@ export async function buildAuthorizeUrl(
 }
 
 export async function verifyStateCookie(
-  env: Env, req: Request, provider: OAuthProvider, state: string | null,
+  envIn: Env, req: Request, provider: OAuthProvider, state: string | null,
 ): Promise<{ verifier: string; linkToUserId: string | null }> {
+  const env = cleanEnv(envIn);
   const raw = parseCookies(req)[STATE_COOKIE] ?? "";
   const dot = raw.lastIndexOf(".");
   if (dot < 1 || !state) throw new Error("Missing OAuth state");
@@ -650,10 +666,11 @@ export async function verifyStateCookie(
 // --- OAuth callback: code exchange + profile -------------------------------
 export type FetchImpl = typeof fetch;
 export async function exchangeCode(
-  env: Env, provider: OAuthProvider, origin: string, code: string, verifier: string,
+  envIn: Env, provider: OAuthProvider, origin: string, code: string, verifier: string,
   fetchImpl: FetchImpl = fetch,
 ): Promise<{ providerId: string; email: string | null; emailVerified: boolean;
              name: string | null; githubToken: string | null }> {
+  const env = cleanEnv(envIn);
   const redirectUri = `${origin}/api/auth/callback/${provider}`;
   const tokenUrl = provider === "google"
     ? "https://oauth2.googleapis.com/token"
@@ -669,25 +686,30 @@ export async function exchangeCode(
     body, signal: AbortSignal.timeout(10_000),
   });
   const tokenJson = (await tokenRes.json().catch(() => ({}))) as
-    { access_token?: string };
-  if (!tokenRes.ok || !tokenJson.access_token)
-    throw new Error("OAuth token exchange failed");
+    { access_token?: string; error?: string };
+  if (!tokenRes.ok || !tokenJson.access_token) {
+    // Provider error code only (e.g. invalid_client) — never the code/token.
+    const detail = /^[a-z_]+$/.test(tokenJson.error ?? "") ? `:${tokenJson.error}` : "";
+    throw new LoginStageError("token_exchange_failed",
+      `OAuth token exchange failed (HTTP ${tokenRes.status}${detail})`);
+  }
   const accessToken = tokenJson.access_token;
   const auth = { authorization: `Bearer ${accessToken}`, accept: "application/json",
     "user-agent": "VibeVerdict/0.1" };
   if (provider === "google") {
     const r = await fetchImpl("https://openidconnect.googleapis.com/v1/userinfo",
       { headers: auth, signal: AbortSignal.timeout(10_000) });
-    if (!r.ok) throw new Error("Could not read Google profile");
+    if (!r.ok) throw new LoginStageError("profile_fetch_failed", `Could not read Google profile (HTTP ${r.status})`);
     const p = (await r.json()) as { sub: string; email?: string; name?: string;
       email_verified?: boolean | string };
+    if (!p.sub) throw new LoginStageError("profile_fetch_failed", "Google profile missing subject id");
     return { providerId: String(p.sub), email: p.email ?? null,
              emailVerified: p.email_verified === true || p.email_verified === "true",
              name: p.name ?? null, githubToken: null };
   }
   const r = await fetchImpl("https://api.github.com/user",
     { headers: auth, signal: AbortSignal.timeout(10_000) });
-  if (!r.ok) throw new Error("Could not read GitHub profile");
+  if (!r.ok) throw new LoginStageError("profile_fetch_failed", `Could not read GitHub profile (HTTP ${r.status})`);
   const p = (await r.json()) as { id: number; login: string; email?: string | null; name?: string | null };
   // Verified status comes only from /user/emails; the public profile email
   // alone is NOT proof of ownership, so it never triggers auto-merge.
@@ -712,9 +734,15 @@ export async function completeLogin(
 ): Promise<{ user: User; sessionToken: string }> {
   const url = new URL(req.url);
   const code = url.searchParams.get("code");
-  if (!code) throw new Error("Missing authorization code");
-  const { verifier, linkToUserId } = await verifyStateCookie(
-    env, req, provider, url.searchParams.get("state"));
+  if (!code) throw new LoginStageError("missing_code", "Missing authorization code");
+  let verifier: string, linkToUserId: string | null;
+  try {
+    ({ verifier, linkToUserId } = await verifyStateCookie(
+      env, req, provider, url.searchParams.get("state")));
+  } catch (e) {
+    throw new LoginStageError("state_check_failed",
+      e instanceof Error ? e.message : "OAuth state check failed");
+  }
   if (linkToUserId) {
     const sessionUser = await currentUser(env, req);
     if (!sessionUser || sessionUser.id !== linkToUserId)
@@ -725,13 +753,25 @@ export async function completeLogin(
   const githubTokenEnc = profile.githubToken && env.APP_SECRET
     ? await encryptSecret(env.APP_SECRET, profile.githubToken) : null;
   const store = getAuthStore(env);
-  const user = await store.loginUser({
-    provider, providerId: profile.providerId, email: profile.email,
-    emailVerified: profile.emailVerified, name: profile.name, githubTokenEnc,
-  }, linkToUserId);
+  let user: User;
+  try {
+    user = await store.loginUser({
+      provider, providerId: profile.providerId, email: profile.email,
+      emailVerified: profile.emailVerified, name: profile.name, githubTokenEnc,
+    }, linkToUserId);
+  } catch (e) {
+    if (e instanceof AuthConflict || e instanceof AuthUnavailable) throw e;
+    throw new LoginStageError("db_save_failed",
+      e instanceof Error ? e.message : "Could not save user");
+  }
   const sessionToken = randomHex(32);
-  await store.createSession(user.id, await sha256Hex(sessionToken),
-    new Date(Date.now() + SESSION_TTL_MS).toISOString());
+  try {
+    await store.createSession(user.id, await sha256Hex(sessionToken),
+      new Date(Date.now() + SESSION_TTL_MS).toISOString());
+  } catch (e) {
+    throw new LoginStageError("session_save_failed",
+      e instanceof Error ? e.message : "Could not create session");
+  }
   return { user, sessionToken };
 }
 

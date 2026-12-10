@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
 import {
-  MemoryAuthStore, authConfig, buildAuthorizeUrl, completeLogin,
+  LoginStageError, MemoryAuthStore, authConfig, buildAuthorizeUrl, completeLogin,
   currentUser, githubTokenFor, verifyStateCookie,
 } from "../src/auth";
 import { decryptSecret, encryptSecret, pkcePair } from "../src/crypto-util";
@@ -104,6 +104,23 @@ describe("OAuth state + PKCE + session", () => {
     expect(JSON.stringify(me)).not.toContain("gho_");
   });
 
+  it("Google token failure -> stage code, no secret/code leak", async () => {
+    const { url, stateCookie } = await buildAuthorizeUrl(
+      { ...AUTH_ENV, GOOGLE_CLIENT_SECRET: " g-secret\n" }, "google", "https://site.example");
+    const state = new URL(url).searchParams.get("state");
+    const fetchImpl = (async () =>
+      Response.json({ error: "invalid_client" }, { status: 401 })) as typeof fetch;
+    const req = new Request(
+      `https://site.example/api/auth/callback/google?code=secretcode&state=${state}`,
+      { headers: { cookie: stateCookie.split(";")[0] } });
+    const err = await completeLogin(AUTH_ENV, req, "google", fetchImpl)
+      .catch((e: unknown) => e) as LoginStageError;
+    expect(err).toBeInstanceOf(LoginStageError);
+    expect(err.code).toBe("token_exchange_failed");
+    expect(err.message).toContain("invalid_client");
+    expect(err.message).not.toContain("secretcode");
+    expect(err.message).not.toContain("g-secret");
+  });
   it("AES-GCM roundtrip; wrong secret fails closed", async () => {
     const enc = await encryptSecret("s1", "token-value");
     expect(await decryptSecret("s1", enc)).toBe("token-value");

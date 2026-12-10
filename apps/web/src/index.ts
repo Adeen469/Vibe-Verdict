@@ -6,7 +6,7 @@ import { deleteArtifact, getArtifact, putArtifact } from "./artifacts";
 import type { QueueBatchLike } from "./bindings";
 import { agentTokenOwnerFor, claimPairingCodeFor, issuePairingCodeFor, verifyAgentTokenFor } from "./agent-pairing";
 import {
-  AuthConflict, AuthUnavailable, EmailNotVerified, GENERIC_AUTH_MESSAGE,
+  AuthConflict, AuthUnavailable, LoginStageError, EmailNotVerified, GENERIC_AUTH_MESSAGE,
   InvalidCredentials, authConfig, buildAuthorizeUrl, clearSessionCookie,
   clearStateCookie, completeLogin, currentUser, forgotPassword, githubTokenFor,
   loginEmail, logout, providerEnabled, publicUser, resendVerification,
@@ -127,12 +127,19 @@ export default {
         h.append("set-cookie", clearStateCookie());
         return withHeaders(new Response(null, { status: 302, headers: h }));
       } catch (e) {
+        // Safe diagnostics: stage code + error name/message only.
+        // Never log code/state/token/secret values.
+        const code = e instanceof LoginStageError ? e.code
+          : e instanceof AuthConflict ? "account_conflict"
+          : e instanceof AuthUnavailable ? "auth_unavailable" : "login_failed";
+        console.error("oauth_callback_failed", provider, code,
+          e instanceof Error ? `${e.name}: ${e.message}` : "unknown error");
         const reason = e instanceof AuthUnavailable || e instanceof AuthConflict
           ? e.message : "Login could not be completed. Please try again.";
         const h = new Headers({ "cache-control": "no-store" });
         h.append("set-cookie", clearStateCookie());
         return withHeaders(new Response(JSON.stringify(
-          { error: "Login failed", reason }),
+          { error: "Login failed", reason, code }),
           { status: e instanceof AuthConflict ? 409 : 400, headers: { ...Object.fromEntries(h),
             "content-type": "application/json",
             "set-cookie": clearStateCookie() } }));

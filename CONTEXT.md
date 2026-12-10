@@ -257,3 +257,11 @@ Last updated: 2026-12-10 (all-three auth session)
   setup + live login verification, AUTH_REQUIRED switch after verify,
   real Docker sandbox verify (Bilal machine), agent release publish,
   CI workflow manual create, teammates Access emails, grievance contact.
+- 2026-12-10 secrets Runtime Production me add + migrations 0003+0004 done;
+  live config google/github/emailPassword/turnstile/email true. Bilal Google
+  login callback generic fail hua. Diagnostics added: callback JSON me
+  non-sensitive stage `code` (state_check_failed/token_exchange_failed/
+  profile_fetch_failed/db_save_failed/session_save_failed), console.error
+  stage+error name/message only (no code/token/secret), OAuth secrets
+  whitespace-trimmed before use (.env paste artifact guard). Root cause
+  pending Bilal retest code.
