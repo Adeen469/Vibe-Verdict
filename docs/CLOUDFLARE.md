@@ -18,21 +18,18 @@ Never put secret values in chat or git.
 
 ## Dashboard steps
 1. **D1** ✅ created by Bilal 2026-12-10 (`vibe-verdict-db`, binding `DB`
-   enabled in wrangler.toml for preview+production). **Migration still
-   needs applying**: paste the SQL from `apps/web/migrations/0001_init.sql`
-   into the D1 dashboard Console (Storage & Databases → D1 →
-   vibe-verdict-db → Console) and run it, OR from `apps/web`:
-   `npx wrangler d1 migrations apply vibe-verdict-db --env preview`
-   (remote). Then redeploy. Until migration is applied, tables don't
-   exist and history/jobs won't persist.
+   enabled in wrangler.toml for preview+production). **Migration applied
+   successfully by Bilal in the D1 dashboard Console 2026-12-10** — all
+   statements from `apps/web/migrations/0001_init.sql` executed, tables
+   created. Redeploy for the binding to take effect.
 2. **KV** ✅ created by Bilal 2026-12-10 (`vibe-verdict-rate-limit`,
    binding `RATE_LIMIT_KV` enabled in wrangler.toml for
    preview+production). Rate limits apply across isolates after redeploy
    (approx., KV is eventually consistent).
-3. **Queues**: Compute → Queues → Create queue →
-   `vibe-verdict-audit-jobs`. Uncomment both producer + consumer blocks
-   (binding `AUDIT_QUEUE`), redeploy. Job creation then dispatches via
-   the queue; the consumer makes sure the job exists for the agent.
+3. **Queues** ✅ created by Bilal 2026-12-10 (`vibe-verdict-audit-jobs`,
+   producer+consumer binding `AUDIT_QUEUE` enabled in wrangler.toml for
+   preview+production). After redeploy, job creation dispatches via the
+   queue; the consumer makes sure the job exists for the agent.
 4. **R2**: Storage & Databases → R2 → Create bucket →
    `vibe-verdict-reports` (activation may ask for a billing profile even
    on the free tier). Uncomment the `[[env.*.r2_buckets]]` block

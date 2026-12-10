@@ -23,9 +23,9 @@ preview_urls = false
 
 # Phase 5 production environment — deploy authorized by Bilal 2026-12-10.
 # D1 database vibe-verdict-db created by Bilal 2026-12-10; binding DB
-# enabled below for preview+production. Migration still must be applied
-# (apps/web/migrations/0001_init.sql) via dashboard Console or wrangler
-# before history/jobs persist; until then code falls back gracefully.
+# enabled below for preview+production. Migration
+# apps/web/migrations/0001_init.sql applied successfully by Bilal in the
+# D1 dashboard Console 2026-12-10 (all statements executed).
 [env.production]
 name = "vibe-verdict"
 workers_dev = true
@@ -45,9 +45,9 @@ database_id = "91c3b0f2-6751-4692-997c-f2c98f1e4de6"
 migrations_dir = "migrations"
 
 # --- Cloudflare-max optional bindings (Bilal approved 2026-12-10) ---------
-# ALL blocks below stay COMMENTED until Bilal creates each resource in his
-# Cloudflare dashboard / wrangler and pastes the real id. Code has graceful
-# fallbacks for every binding, so deploy never breaks without them.
+# Blocks stay COMMENTED until Bilal creates each resource in his
+# Cloudflare dashboard / wrangler. Code has graceful fallbacks for every
+# binding, so deploy never breaks without them.
 # Full steps: docs/CLOUDFLARE.md
 #
 # 1) KV rate limiting — namespace "vibe-verdict-rate-limit" CREATED by
@@ -60,24 +60,23 @@ id = "b5872b9096ca4fd6985e11307265c179"
 binding = "RATE_LIMIT_KV"
 id = "b5872b9096ca4fd6985e11307265c179"
 #
-# 2) Queues audit-job dispatch — create queue "vibe-verdict-audit-jobs"
-#    (dashboard: Compute -> Queues -> Create, or:
-#     wrangler queues create vibe-verdict-audit-jobs)
-#    Fallback without it: direct dispatch (job waits in store for agent).
-# [[env.preview.queues.producers]]
-# binding = "AUDIT_QUEUE"
-# queue = "vibe-verdict-audit-jobs"
-# [[env.preview.queues.consumers]]
-# queue = "vibe-verdict-audit-jobs"
-# max_batch_size = 10
-# max_retries = 3
-# [[env.production.queues.producers]]
-# binding = "AUDIT_QUEUE"
-# queue = "vibe-verdict-audit-jobs"
-# [[env.production.queues.consumers]]
-# queue = "vibe-verdict-audit-jobs"
-# max_batch_size = 10
-# max_retries = 3
+# 2) Queues audit-job dispatch — queue "vibe-verdict-audit-jobs" CREATED
+#    by Bilal 2026-12-10; producer+consumer binding AUDIT_QUEUE enabled
+#    below for preview+production (fallback in code: direct dispatch).
+[[env.preview.queues.producers]]
+binding = "AUDIT_QUEUE"
+queue = "vibe-verdict-audit-jobs"
+[[env.preview.queues.consumers]]
+queue = "vibe-verdict-audit-jobs"
+max_batch_size = 10
+max_retries = 3
+[[env.production.queues.producers]]
+binding = "AUDIT_QUEUE"
+queue = "vibe-verdict-audit-jobs"
+[[env.production.queues.consumers]]
+queue = "vibe-verdict-audit-jobs"
+max_batch_size = 10
+max_retries = 3
 #
 # 3) R2 report artifacts (screenshots/PDF) — create bucket
 #    "vibe-verdict-reports" (dashboard: Storage & Databases -> R2 ->

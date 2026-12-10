@@ -68,20 +68,18 @@ Last updated: 2026-12-10 (header logo fix session)
   NOT deployed). Real Docker verification still pending: is VM me
   Docker nahi hai (`docker: not found`), Bilal ki machine par verify hoga.
 - Baki: real Docker run verification, agent release publish (template
-  VIBE_AGENT_URL), D1 migration apply (Bilal), pairing codes D1 wiring.
+  VIBE_AGENT_URL), pairing codes D1 wiring.
 - Production deploy (Phase 5) authorized by Bilal 2026-12-10 ("Deploy
-  krde"). Prep done: production D1 block in wrangler.toml commented out
-  (placeholder database_id deploy fail karta; D1 banne tak history/jobs
-  in-memory fallback). Bilal Cloudflare dashboard se deploy karega:
+  krde"). Bilal Cloudflare dashboard se deploy karega:
   project name `vibe-verdict`, path `/apps/web`,
   deploy command `npx wrangler deploy --env production`,
   preview command `npx wrangler versions upload --env production`.
   Expected URL: https://vibe-verdict.mr-adeen469.workers.dev
   Optional secret: GITHUB_PAT (production env). D1 `vibe-verdict-db`
   created by Bilal 2026-12-10, binding `DB` enabled in wrangler.toml
-  (preview+production). Migration `apps/web/migrations/0001_init.sql`
-  still needs applying by Bilal (dashboard Console paste or wrangler
-  d1 migrations apply), then redeploy.
+  (preview+production); migration `apps/web/migrations/0001_init.sql`
+  applied successfully by Bilal in the D1 dashboard Console 2026-12-10
+  (all statements executed, tables created). Redeploy to take effect.
 - Phase 6 (Bilal ke explicit kehne par hi): Google/GitHub auth, private
   repos, dedicated Gmail + App Password email reports, Turnstile/Sentry.
 - Audit findings fixed 2026-12-10: CI workflow
@@ -124,13 +122,16 @@ Last updated: 2026-12-10 (header logo fix session)
   fallback direct dispatch), R2 `REPORTS_BUCKET` (bucket
   `vibe-verdict-reports`, artifact API screenshot/PDF, fallback 503+reason),
   Cron hourly cleanup active (72h reports/jobs, D1 or memory).
-  wrangler.toml blocks commented with exact names; steps in
-  docs/CLOUDFLARE.md. Bilal creates resources + uncomments to enable.
-  Health endpoint reports binding booleans.
+  Steps in docs/CLOUDFLARE.md. Health endpoint reports binding booleans.
 
 - D1 enabled 2026-12-10: Bilal created `vibe-verdict-db`; wrangler.toml
-  binding `DB` active for preview+production. Migration pending Bilal:
-  `apps/web/migrations/0001_init.sql` via D1 Console or wrangler.
+  binding `DB` active for preview+production. Migration
+  `apps/web/migrations/0001_init.sql` applied successfully by Bilal in
+  the D1 dashboard Console 2026-12-10 (tables created).
 - KV enabled 2026-12-10: Bilal created namespace
   `vibe-verdict-rate-limit`; wrangler.toml binding `RATE_LIMIT_KV`
   active for preview+production. Takes effect on next redeploy.
+- Queue enabled 2026-12-10: Bilal created queue
+  `vibe-verdict-audit-jobs`; wrangler.toml producer+consumer binding
+  `AUDIT_QUEUE` active for preview+production. Takes effect on next
+  redeploy.
