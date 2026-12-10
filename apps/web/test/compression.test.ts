@@ -20,10 +20,14 @@ describe("compression probe", () => {
     expect(f.severity).toBe("pass");
     expect((seen as { headers: Record<string, string> }).headers["accept-encoding"]).toContain("br");
   });
-  it("keeps low finding when HEAD and GET probes show no encoding", async () => {
+  it("untested+reason (not low) when probes cannot observe the header", async () => {
+    // Worker fetch strips content-encoding; absence is not proof of no
+    // compression (live-verified against our own br-serving site).
     const f = await probeCompression("https://example.com/", async () => result(200));
-    expect(f.severity).toBe("low");
-    expect(f.title).toBe("No compression header");
+    expect(f.severity).toBe("untested");
+    expect(f.title).toBe("Compression check untested");
+    expect(f.evidence).toContain("cannot be verified");
+    expect(f.fix).toContain("agent/Lighthouse");
   });
   it("passes via range probe when HEAD/GET expose no encoding", async () => {
     const f = await probeCompression("https://example.com/", async (_u, opts) =>

@@ -1,23 +1,26 @@
-// Phase 2 agent pairing (plan v1.1): dashboard shows a 6-digit code valid
-// 10 minutes; agent CLI claims it once and receives a long-lived token.
-// Only SHA-256 hashes are stored. NOTE: in-memory per-isolate storage is a
-// Phase 2 scaffold — production must move this to D1 (Phase 5) because
-// Worker isolates are not shared. Codes/tokens are never logged.
+// Agent pairing: dashboard shows a 6-digit code valid 10 minutes; agent CLI
+// claims it once and receives a long-lived token. Only hashes are stored
+// (pairing_codes / agent_tokens from migration 0001; user_id binding added
+// by migration 0002 when present). Phase 5: D1-backed when the DB binding
+// exists, in-memory fallback otherwise (local dev/tests). Codes/tokens are
+// never logged.
+import { randomHex, sha256Hex } from "./crypto-util";
+import type { D1Like } from "./store";
+import type { Env } from "./types";
+
 const codes = new Map<string, { expires: number; claimed: boolean }>();
 const tokenHashes = new Set<string>();
+const CODE_TTL_MS = 10 * 60_000;
+const codeHash = (code: string) => sha256Hex(`vv-pair:${code}`);
+const newCode = () =>
+  String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
 
-async function sha256(s: string): Promise<string> {
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
+// --- in-memory (fallback / unit tests) -------------------------------------
 export function issuePairingCode(now = Date.now()): { code: string; expiresAt: string } {
   for (const [k, v] of codes) if (v.expires < now) codes.delete(k);
   let code = "";
-  do {
-    code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
-  } while (codes.has(code));
-  const expires = now + 10 * 60_000;
+  do { code = newCode(); } while (codes.has(code));
+  const expires = now + CODE_TTL_MS;
   codes.set(code, { expires, claimed: false });
   return { code, expiresAt: new Date(expires).toISOString() };
 }
@@ -29,13 +32,88 @@ export async function claimPairingCode(code: string, now = Date.now()): Promise<
     throw new Error("Invalid or expired pairing code");
   entry.claimed = true;
   codes.delete(code);
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  const token = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
-  tokenHashes.add(await sha256(token));
+  const token = randomHex(32);
+  tokenHashes.add(await sha256Hex(token));
   return token;
 }
 
 export async function verifyAgentToken(token: string | null): Promise<boolean> {
   if (!token || !/^[0-9a-f]{64}$/.test(token)) return false;
-  return tokenHashes.has(await sha256(token));
+  return tokenHashes.has(await sha256Hex(token));
+}
+
+// --- D1-backed (production) -------------------------------------------------
+async function insertWithOptionalUser(
+  db: D1Like, table: string, cols: string, values: unknown[], userId: string | null,
+): Promise<void> {
+  if (userId) {
+    try {
+      await db.prepare(`INSERT INTO ${table} (${cols},user_id) VALUES (${values.map(() => "?").join(",")},?)`)
+        .bind(...values, userId).run();
+      return;
+    } catch (e) {
+      if (!/no column|has no column/i.test(e instanceof Error ? e.message : ""))
+        throw e;
+    }
+  }
+  await db.prepare(`INSERT INTO ${table} (${cols}) VALUES (${values.map(() => "?").join(",")})`)
+    .bind(...values).run();
+}
+
+export async function issuePairingCodeFor(
+  env: Env, userId: string | null = null, now = Date.now(),
+): Promise<{ code: string; expiresAt: string; storage: "d1" | "memory" }> {
+  if (!env.DB) return { ...issuePairingCode(now), storage: "memory" };
+  const expiresAt = new Date(now + CODE_TTL_MS).toISOString();
+  await env.DB.prepare("DELETE FROM pairing_codes WHERE expires_at < ?")
+    .bind(new Date(now).toISOString()).run().catch(() => {});
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = newCode();
+    try {
+      await insertWithOptionalUser(env.DB, "pairing_codes",
+        "code_hash,expires_at,claimed", [await codeHash(code), expiresAt, 0], userId);
+      return { code, expiresAt, storage: "d1" };
+    } catch (e) {
+      if (!/unique|constraint/i.test(e instanceof Error ? e.message : "")) throw e;
+    }
+  }
+  throw new Error("Could not issue pairing code");
+}
+
+export async function claimPairingCodeFor(
+  env: Env, code: string, now = Date.now(),
+): Promise<string> {
+  if (!/^\d{6}$/.test(code)) throw new Error("Invalid pairing code");
+  if (!env.DB) return claimPairingCode(code, now);
+  const hash = await codeHash(code);
+  const res = await env.DB.prepare(
+    "UPDATE pairing_codes SET claimed=1 WHERE code_hash=? AND claimed=0 AND expires_at>?",
+  ).bind(hash, new Date(now).toISOString()).run() as
+    { meta?: { changes?: number } };
+  if (!res?.meta?.changes) throw new Error("Invalid or expired pairing code");
+  let userId: string | null = null;
+  try {
+    const row = await env.DB.prepare(
+      "SELECT user_id FROM pairing_codes WHERE code_hash=?",
+    ).bind(hash).first<{ user_id: string | null }>();
+    userId = row?.user_id ?? null;
+  } catch { /* pre-0002 schema: no user binding */ }
+  await env.DB.prepare("DELETE FROM pairing_codes WHERE code_hash=?")
+    .bind(hash).run().catch(() => {});
+  const token = randomHex(32);
+  await insertWithOptionalUser(env.DB, "agent_tokens",
+    "token_hash,created_at,revoked",
+    [await sha256Hex(token), new Date(now).toISOString(), 0], userId);
+  return token;
+}
+
+export async function verifyAgentTokenFor(env: Env, token: string | null): Promise<boolean> {
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return false;
+  if (!env.DB) return verifyAgentToken(token);
+  try {
+    const row = await env.DB.prepare(
+      "SELECT token_hash FROM agent_tokens WHERE token_hash=? AND revoked=0",
+    ).bind(await sha256Hex(token)).first();
+    return !!row;
+  } catch { return false; }
 }

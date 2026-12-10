@@ -1,21 +1,25 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vibe Verdict — Phase 1 Website & Repo Checks</title><meta name="description" content="Fetch-based URL checks and public GitHub repo static checks for vibe-coders.">
-<link rel="canonical" href="https://vibe-verdict.mr-adeen469.workers.dev/"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/styles.css?v=6">
-<meta property="og:title" content="Vibe Verdict — Phase 1 Website & Repo Checks"><meta property="og:description" content="Fetch-based URL checks and public GitHub repo static checks for vibe-coders."><meta property="og:type" content="website">
+<title>Vibe Verdict — Website & Repo Audit Checks</title><meta name="description" content="Fetch-based URL checks and GitHub repo static checks for vibe-coders. Private repos after GitHub login (when enabled).">
+<link rel="canonical" href="https://vibe-verdict.mr-adeen469.workers.dev/"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/styles.css?v=7">
+<meta property="og:title" content="Vibe Verdict — Website & Repo Audit Checks"><meta property="og:description" content="Fetch-based URL checks and GitHub repo static checks for vibe-coders. Private repos after GitHub login (when enabled)."><meta property="og:type" content="website">
 <script src="/theme.js?v=4"></script></head><body>
 <header class="navbar"><a class="brand" href="/" aria-label="Vibe Verdict home"><svg class="logo" viewBox="420 530 720 600" width="52" height="43" aria-hidden="true" focusable="false"><use href="/logo.svg?v=4#mark"/></svg></a>
 <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="Open menu"><span></span><span></span><span></span></button>
-<nav id="primary-nav" class="primary-nav" aria-label="Primary"><a class="nav-link active" href="/" aria-current="page">Audit</a><a class="nav-link" href="/privacy.html">Privacy</a><a class="nav-link" href="/terms.html">Terms</a>
-<button id="theme-toggle" type="button" aria-label="Toggle dark theme">Theme</button></nav></header>
+<nav id="primary-nav" class="primary-nav" aria-label="Primary"><a class="nav-link active" href="/" aria-current="page">Audit</a>
+<span id="auth-area" class="auth-area"></span><button id="theme-toggle" type="button" aria-label="Toggle dark theme">Theme</button></nav></header>
 <main>
 <h1>Check your site before you ship it</h1>
-<p>Phase 1 is live in preview: <strong>fetch-based URL checks</strong> (security headers,
+<p>Live today: <strong>fetch-based URL checks</strong> (security headers,
 HTTPS, SEO/meta tags, robots.txt + sitemap, broken links, mixed content, response time)
-and <strong>public GitHub repo static checks</strong> (committed secrets, .env files,
-.gitignore, CI, tests, license).</p>
-<p class="muted">Browser, Lighthouse, load, stress and sandbox tests are not live yet —
-they arrive with the local agent in later phases. This page only promises what runs today.</p>
+and <strong>GitHub repo static checks</strong> (committed secrets, .env files,
+.gitignore, CI, tests, license). Public repos work without login; private repos
+need GitHub login once login is enabled below.</p>
+<p class="muted">Complete testing (real browser, Lighthouse, load, stress, disaster)
+needs the local agent + Docker on your own machine — see the agent section below.
+Anything not run is reported as Untested with a reason. This page only promises
+what runs today.</p>
+<p class="muted" id="auth-status" role="status"></p>
 <section class="card" aria-label="Run an audit">
 <div class="tabs" role="tablist">
 <button type="button" role="tab" id="tab-url" aria-selected="true">Website URL</button>
@@ -23,14 +27,31 @@ they arrive with the local agent in later phases. This page only promises what r
 <form id="audit-form">
 <label class="muted" for="target" id="target-label">Website URL</label>
 <input type="text" id="target" required maxlength="2048" placeholder="https://your-site.example" autocomplete="off">
-<button class="primary" type="submit" id="run">Run Phase 1 checks</button></form>
+<div id="turnstile-box"></div><button class="primary" type="submit" id="run">Run audit checks</button></form>
 <p class="muted" id="status" role="status"></p></section>
 <section id="report" aria-live="polite"></section>
-<section class="card"><h2>What Phase 1 does not do yet</h2>
-<ul><li>No Lighthouse or real-browser tests (Phase 2, via local agent)</li>
-<li>No load/stress/disaster tests (Phase 3, sandbox only)</li>
-<li>No private repos or login (Phase 6)</li>
-<li>GitHub Actions fallback, when it arrives, uses your own free minutes (2000/month)</li></ul></section>
-</main><footer><p>Vibe Verdict — Phase 1 preview. Only audit sites and repos you own or have permission to test.</p>
+<section class="card" id="agent-section"><h2>Local agent — complete sandbox audit</h2>
+<p>The complete audit (sandbox deploy of an undeployed repo, browser/Lighthouse,
+endpoint security, load/stress, disaster checks) runs in a Docker sandbox on
+<strong>your</strong> machine via the local agent — heavy tests cannot run on the
+free website tier. Docker is compulsory for complete testing; without Docker only
+a partial audit is possible and the report says so.</p>
+<p class="muted" id="agent-release-status">Checking agent release status…</p>
+<p>Until a release archive is published, run the agent from the source repo:
+<a href="https://github.com/Adeen469/Vibe-Verdict">github.com/Adeen469/Vibe-Verdict</a>
+(<code>apps/agent</code>, Node.js &gt;= 18 + Docker). There is no fake download button.</p>
+<h3>Pair your agent</h3>
+<p class="muted">Generate a one-time 6-digit code (valid 10 minutes), then run
+<code>vibe-agent pair &lt;code&gt; --server https://vibe-verdict.mr-adeen469.workers.dev</code>
+on your machine.</p>
+<button type="button" id="pair-code-btn">Get pairing code</button>
+<p class="mono" id="pair-code-out" role="status"></p></section>
+<section class="card"><h2>Honest limits</h2>
+<ul><li>Website audit here is fetch-based + static repo checks — the project is not run on our servers</li>
+<li>Browser/Lighthouse/load/stress/disaster tests run only in your local Docker sandbox (agent above); a real Docker run is still being verified, so those results are Untested with reasons until then</li>
+<li>Login (Google/GitHub), private repos, email reports and Turnstile activate when their secrets are configured — the status line above says what is on</li>
+<li>GitHub Actions fallback template uses your own free minutes (2000/month)</li>
+<li>Reports are private, kept at most 72 hours, and deletable</li></ul></section>
+</main><footer><p>Vibe Verdict. Only audit sites and repos you own or have permission to test.</p>
 <p><a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a></p></footer>
-<script src="/app.js?v=4"></script></body></html>
+<script src="/app.js?v=5"></script></body></html>

@@ -26,40 +26,46 @@ export function parseRepo(raw: string): { owner: string; repo: string } {
   return { owner, repo };
 }
 
-async function gh(env: Env, path: string): Promise<Response> {
+export interface RepoAuditOpts {
+  /** Logged-in user's GitHub OAuth token (private repos). Never logged. */
+  githubToken?: string | null;
+  fetchImpl?: typeof fetch;
+}
+async function gh(env: Env, path: string, opts: RepoAuditOpts = {}): Promise<Response> {
   const headers: Record<string, string> = {
     accept: "application/vnd.github+json",
-    "user-agent": "VibeVerdict-Phase1-Audit/0.1",
+    "user-agent": "VibeVerdict-Audit/0.1",
     "x-github-api-version": "2022-11-28",
   };
-  if (env.GITHUB_PAT) headers.authorization = `Bearer ${env.GITHUB_PAT}`;
-  return fetch(`https://api.github.com${path}`, {
+  const token = opts.githubToken ?? env.GITHUB_PAT;
+  if (token) headers.authorization = `Bearer ${token}`;
+  return (opts.fetchImpl ?? fetch)(`https://api.github.com${path}`, {
     headers, signal: AbortSignal.timeout(10_000),
   });
 }
 
-async function fileText(env: Env, owner: string, repo: string, path: string): Promise<string | null> {
-  const res = await gh(env, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${path.split("/").map(encodeURIComponent).join("/")}`);
+async function fileText(env: Env, owner: string, repo: string, path: string, opts: RepoAuditOpts = {}): Promise<string | null> {
+  const res = await gh(env, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${path.split("/").map(encodeURIComponent).join("/")}`, opts);
   if (!res.ok) return null;
   const data = (await res.json()) as { content?: string; encoding?: string; size?: number };
   if (!data.content || (data.size ?? 0) > 262_144) return null;
   try { return atob(data.content.replace(/\n/g, "")); } catch { return null; }
 }
 
-export async function auditRepo(raw: string, env: Env): Promise<AuditReport> {
+export async function auditRepo(raw: string, env: Env, opts: RepoAuditOpts = {}): Promise<AuditReport> {
   const { owner, repo } = parseRepo(raw);
   const findings: Finding[] = [];
   const limits: string[] = [];
   const add = (category: string, severity: Finding["severity"], title: string, evidence: string, fix: string) =>
     findings.push({ category, severity, title, evidence, fix });
 
-  const metaRes = await gh(env, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`);
+  const metaRes = await gh(env, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, opts);
   if (metaRes.status === 404)
-    throw new Error("Repo not found (private repos need GitHub auth — Phase 6)");
+    throw new Error(opts.githubToken ? "Repo not found, or your GitHub account cannot access it" : "Repo not found (private repos need GitHub login)");
   if (!metaRes.ok) throw new Error(`GitHub API error (HTTP ${metaRes.status})`);
   const meta = (await metaRes.json()) as { default_branch: string; private: boolean };
 
-  const treeRes = await gh(env, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(meta.default_branch)}?recursive=1`);
+  const treeRes = await gh(env, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(meta.default_branch)}?recursive=1`, opts);
   const tree = treeRes.ok
     ? ((await treeRes.json()) as { tree: { path: string; type: string }[]; truncated?: boolean })
     : { tree: [], truncated: true };
@@ -69,10 +75,10 @@ export async function auditRepo(raw: string, env: Env): Promise<AuditReport> {
   let toScan: string[];
   if (files.length > 100 || tree.truncated) {
     toScan = KEY_FILES.filter((k) => paths.has(k));
-    limits.push(`Repo has ${files.length}${tree.truncated ? "+" : ""} files (>100): only top-level + key config files were audited in Phase 1.`);
+    limits.push(`Repo has ${files.length}${tree.truncated ? "+" : ""} files (>100): only top-level + key config files were audited.`);
   } else {
     toScan = files.filter((p) => /\.(ts|tsx|js|jsx|json|md|toml|ya?ml|py|go|rs|env\.example)$/i.test(p)).slice(0, 60);
-    limits.push("Phase 1 static audit via GitHub REST contents API; max 60 text files scanned.");
+    limits.push("Static audit via GitHub REST contents API; max 60 text files scanned.");
   }
 
   // Committed .env is critical regardless of scan set
@@ -82,7 +88,7 @@ export async function auditRepo(raw: string, env: Env): Promise<AuditReport> {
   if (!paths.has(".gitignore"))
     add("Security", "medium", "No .gitignore", "Root .gitignore missing", "Add .gitignore covering .env*, node_modules, build output.");
   else {
-    const gi = await fileText(env, owner, repo, ".gitignore");
+    const gi = await fileText(env, owner, repo, ".gitignore", opts);
     if (gi && !/\.env/.test(gi))
       add("Security", "medium", ".gitignore does not cover .env", ".env not mentioned", "Add .env* to .gitignore (keep .env.example).");
     else if (gi) add("Security", "pass", ".gitignore covers env files", ".env pattern present", "");
@@ -94,7 +100,7 @@ export async function auditRepo(raw: string, env: Env): Promise<AuditReport> {
   if (!paths.has("LICENSE") && !paths.has("LICENSE.md"))
     add("Legal", "low", "No LICENSE file", "No license found", "Add a license if others may use this code.");
 
-  const pkg = paths.has("package.json") ? await fileText(env, owner, repo, "package.json") : null;
+  const pkg = paths.has("package.json") ? await fileText(env, owner, repo, "package.json", opts) : null;
   if (pkg) {
     try {
       const j = JSON.parse(pkg) as { scripts?: Record<string, string>; dependencies?: object };
@@ -111,7 +117,7 @@ export async function auditRepo(raw: string, env: Env): Promise<AuditReport> {
   let secretHits = 0;
   for (const path of toScan) {
     if (path === ".gitignore") continue;
-    const text = await fileText(env, owner, repo, path);
+    const text = await fileText(env, owner, repo, path, opts);
     if (!text) continue;
     for (const [re, label] of SECRET_PATTERNS) {
       if (re.test(text)) {

@@ -1,23 +1,29 @@
 # Vibe Verdict
 
-Free pre-launch checks for vibe-coders. **Phase 1 (preview):** fetch-based
-URL checks + public GitHub repo static checks on Cloudflare Workers.
-No Lighthouse/browser/load tests yet — those arrive with the local agent
-(Phase 2–3). Full plan: `VIBE-VERDICT-FINAL-PLAN.md` v1.1 (goal files).
+Free pre-launch checks for vibe-coders. Live:
+https://vibe-verdict.mr-adeen469.workers.dev
+
+- Website: fetch-based URL checks + GitHub repo static checks (public repos
+  without login; private repos after GitHub login once Phase 6 secrets are
+  configured — see `docs/SECRETS.md`).
+- Complete sandbox audit (browser/Lighthouse/load/stress/disaster) runs via
+  the local agent + Docker on your machine (`apps/agent`); the release
+  archive is not published yet (`docs/AGENT-RELEASE.md`).
+- Anything not run is reported Untested with a reason. Reports are private
+  and auto-delete after 72 hours.
 
 ## Layout
-- `apps/web` — Cloudflare Worker (API) + static UI (light/dark, approved palette/fonts)
-- `apps/agent` — Phase 2 placeholder
-- `packages/{adapters,test-runners,report}` — later-phase placeholders
+- `apps/web` — Cloudflare Worker (API) + static UI (light/dark)
+- `apps/agent` — local agent CLI (pair/doctor/run, Docker sandbox)
+- `packages/{adapters,test-runners,report}` — stack adapters, runners, report
+- `templates/github-actions/` — Actions fallback (your free minutes)
+- `docs/` — CLOUDFLARE.md, SECRETS.md, AGENT-RELEASE.md, PREVIEW.md
+- `CONTEXT.md` — project state: done / remaining / blockers
 
 ## Run locally
 ```bash
 npm install
-npm test
-npm run build          # typecheck + wrangler dry-run bundle
+npm run test:all
+npm run typecheck
 cd apps/web && npm run dev
 ```
-
-## Preview deploy (needs Bilal's Cloudflare account)
-See `docs/PREVIEW.md`. Preview must be gated with Cloudflare Access
-(email one-time PIN) until Phase 6 auth exists.

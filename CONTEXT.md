@@ -1,6 +1,6 @@
 # Vibe Verdict — Project Context
 
-Last updated: 2026-12-10 (header logo fix session)
+Last updated: 2026-12-10 (Phase 5+6 combined push session)
 
 ## Kya banana hai (plan / decisions)
 
@@ -174,3 +174,43 @@ Last updated: 2026-12-10 (header logo fix session)
   tries HEAD, gzip-only GET, then range GET (bytes=0-0, br/gzip) —
   Cloudflare range responses carry Content-Encoding of the encoded
   file. Genuinely uncompressed still low; probe failure Untested+reason.
+
+- Compression check final fix 2026-12-10: probe v2 (4b2c80a) live-verified
+  still false low (99/100, Performance 96) — Worker fetch strips
+  content-encoding on HEAD/gzip/range probes although the site sends br
+  externally. Now: header observed = pass; header not observable =
+  Untested + reason (Worker cannot verify; agent/Lighthouse can), NOT a
+  low finding.
+- Navbar 2026-12-10 (Bilal): Privacy/Terms links removed from navbar on
+  all pages (logo, Audit, login/user UI, theme toggle remain); legal
+  pages + footer links kept reachable.
+- Phase 5 remaining done 2026-12-10 (code): agent download/pairing UI on
+  landing (honest: release archive NOT published, no fake download, link
+  to repo apps/agent, Docker compulsory for complete audit), pairing
+  codes/tokens D1-wired (0001 tables, hashed, 10min expiry, atomic
+  one-time claim, user_id binding when 0002 present), agent release
+  packaging verified locally (dist/vibe-agent.tar.gz + SHA256SUMS,
+  gitignored) with manual publish steps in docs/AGENT-RELEASE.md
+  (connector cannot create releases), GitHub Actions template TODO with
+  exact release URL to fill after publish, honest landing copy.
+- Phase 6 code done 2026-12-10, NOT live-active until secrets added:
+  Google + GitHub OAuth (code+PKCE+state, HttpOnly Secure SameSite=Lax
+  session cookie, D1 users/sessions migration 0002_auth.sql, logout,
+  /api/me, /api/config), private-repo audit with user's GitHub token
+  AES-GCM-encrypted at rest (APP_SECRET), Turnstile on audit submit when
+  configured (CSP allows challenges.cloudflare.com only), Gmail SMTP
+  email report via cloudflare:sockets STARTTLS + AUTH LOGIN (disabled+
+  reason without GMAIL_USER/GMAIL_APP_PASSWORD, own-email only), Sentry
+  fetch-envelope hook (SENTRY_DSN optional). AUTH_REQUIRED=true is the
+  one switch for compulsory registration; until then public audit works.
+  Exact secret names/steps: docs/SECRETS.md (APP_SECRET,
+  GOOGLE_CLIENT_ID/SECRET, GITHUB_CLIENT_ID/SECRET — OAuth App, simpler
+  than GitHub App, repo scope for private repos — GITHUB_PAT,
+  TURNSTILE_SITE_KEY/SECRET, GMAIL_USER, GMAIL_APP_PASSWORD, SENTRY_DSN,
+  AUTH_REQUIRED). Bilal must: apply migration 0002 in D1 console, add
+  secrets one by one, verify login, only then AUTH_REQUIRED=true.
+  History is user-bound when logged in (private, 72h, deletable).
+- Still blocked/manual: real Docker sandbox run verification (Bilal's
+  machine), agent release publish (GitHub UI), CI workflow manual create
+  (no workflows permission), teammates' emails in preview Access policy,
+  R2 skipped (payment method), Phase 6 secrets + migration 0002 (Bilal).

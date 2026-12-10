@@ -14,6 +14,7 @@ export interface D1Like {
 }
 export interface HistoryEntry {
   id: string; kind: string; target: string; score: number; verdict: string;
+  userId?: string | null;
   report: unknown; createdAt: string; expiresAt: string;
 }
 export interface Job {
@@ -23,7 +24,7 @@ export interface Job {
 }
 export interface Store {
   saveHistory(e: HistoryEntry): Promise<void>;
-  listHistory(limit: number): Promise<Omit<HistoryEntry, "report">[]>;
+  listHistory(limit: number, userId?: string | null): Promise<Omit<HistoryEntry, "report">[]>;
   getHistory(id: string): Promise<HistoryEntry | null>;
   deleteHistory(id: string): Promise<boolean>;
   createJob(j: Job): Promise<void>;
@@ -43,9 +44,11 @@ class MemoryStore implements Store {
     for (const [k, v] of this.history) if (Date.parse(v.expiresAt) < now) this.history.delete(k);
   }
   async saveHistory(e: HistoryEntry) { this.purge(); this.history.set(e.id, e); }
-  async listHistory(limit: number) {
+  async listHistory(limit: number, userId?: string | null) {
     this.purge();
-    return [...this.history.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    return [...this.history.values()]
+      .filter((e) => !userId || e.userId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, limit).map(({ report: _r, ...rest }) => rest);
   }
   async getHistory(id: string) { this.purge(); return this.history.get(id) ?? null; }
@@ -81,6 +84,7 @@ type Row = Record<string, unknown>;
 const histFromRow = (r: Row): HistoryEntry => ({
   id: String(r.id), kind: String(r.input_type), target: String(r.input_ref),
   score: Number(r.overall_score), verdict: String(r.verdict),
+  userId: r.user_id ? String(r.user_id) : null,
   report: r.report_json ? JSON.parse(String(r.report_json)) : null,
   createdAt: String(r.created_at), expiresAt: String(r.expires_at),
 });
@@ -102,14 +106,18 @@ class D1Store implements Store {
   async saveHistory(e: HistoryEntry) {
     await this.purge();
     await this.db.prepare(
-      "INSERT INTO audits (id,input_type,input_ref,status,overall_score,verdict,report_json,created_at,expires_at) VALUES (?,?,?,'done',?,?,?,?,?)",
-    ).bind(e.id, e.kind, e.target, e.score, e.verdict, JSON.stringify(e.report), e.createdAt, e.expiresAt).run();
+      "INSERT INTO audits (id,user_id,input_type,input_ref,status,overall_score,verdict,report_json,created_at,expires_at) VALUES (?,?,?,?,'done',?,?,?,?,?)",
+    ).bind(e.id, e.userId ?? null, e.kind, e.target, e.score, e.verdict, JSON.stringify(e.report), e.createdAt, e.expiresAt).run();
   }
-  async listHistory(limit: number) {
+  async listHistory(limit: number, userId?: string | null) {
     await this.purge();
-    const { results } = await this.db.prepare(
-      "SELECT id,input_type,input_ref,overall_score,verdict,created_at,expires_at FROM audits ORDER BY created_at DESC LIMIT ?",
-    ).bind(limit).all<Row>();
+    const { results } = userId
+      ? await this.db.prepare(
+          "SELECT id,user_id,input_type,input_ref,overall_score,verdict,created_at,expires_at FROM audits WHERE user_id=? ORDER BY created_at DESC LIMIT ?",
+        ).bind(userId, limit).all<Row>()
+      : await this.db.prepare(
+          "SELECT id,user_id,input_type,input_ref,overall_score,verdict,created_at,expires_at FROM audits ORDER BY created_at DESC LIMIT ?",
+        ).bind(limit).all<Row>();
     return results.map((r) => { const { report: _r, ...rest } = histFromRow(r); return rest; });
   }
   async getHistory(id: string) {

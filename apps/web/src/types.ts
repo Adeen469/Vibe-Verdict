@@ -20,6 +20,21 @@ export interface AuditReport {
 }
 export interface Env {
   GITHUB_PAT?: string;
+  // Phase 6 secrets (names only here; values via Wrangler secrets /
+  // dashboard — see docs/SECRETS.md). All optional: features stay
+  // disabled with a reason until set.
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
+  APP_SECRET?: string;
+  /** "true" makes registration compulsory (one switch, after secrets). */
+  AUTH_REQUIRED?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET?: string;
+  GMAIL_USER?: string;
+  GMAIL_APP_PASSWORD?: string;
+  SENTRY_DSN?: string;
   DB?: import("./store").D1Like;
   // Optional Cloudflare-max bindings — all have graceful fallbacks.
   RATE_LIMIT_KV?: import("./bindings").KvLike;

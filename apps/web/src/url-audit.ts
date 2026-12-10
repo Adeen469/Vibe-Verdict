@@ -124,7 +124,13 @@ export async function probeCompression(url: string, fetcher: ProbeFetcher = safe
     }
   }
   if (sawOkResponse)
-    return { ...base, severity: "low", title: "No compression header", evidence: "content-encoding missing on HEAD, GET gzip and GET range compression probes", fix: "Enable gzip/brotli compression." };
+    // Live-verified 2026-12-10: Worker fetch() decompresses the body and
+    // strips content-encoding on HEAD, gzip-GET and range probes alike, so
+    // a missing header here does NOT prove the site is uncompressed (our
+    // own site sends br externally). Untested + reason, never a false low.
+    return { ...base, severity: "untested", title: "Compression check untested",
+      evidence: "content-encoding not observable from the Worker (fetch decompresses and strips the header on HEAD/GET/range probes), so compression cannot be verified here",
+      fix: "Verify gzip/brotli via the local agent/Lighthouse or curl -I -H 'Accept-Encoding: gzip, br'; enable compression if it is genuinely absent." };
   return { ...base, severity: "untested", title: "Compression check untested",
     evidence: `Compression probe failed: ${lastError.slice(0, 120) || "unknown error"}`,
     fix: "Re-run the audit; if the probe keeps failing, verify gzip/brotli manually with curl -I -H 'Accept-Encoding: gzip, br'." };

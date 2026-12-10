@@ -113,3 +113,13 @@ crons = ["17 * * * *"]
 
 [env.production.triggers]
 crons = ["17 * * * *"]
+
+# --- Phase 6 secrets (names only; values via dashboard/wrangler secret) ---
+# Full steps + activation order: docs/SECRETS.md. Features stay disabled
+# with a reason until set; AUTH_REQUIRED=true (plain variable, last step)
+# makes registration compulsory.
+#   APP_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
+#   GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_PAT,
+#   TURNSTILE_SITE_KEY, TURNSTILE_SECRET,
+#   GMAIL_USER, GMAIL_APP_PASSWORD, SENTRY_DSN, AUTH_REQUIRED
+# Also apply apps/web/migrations/0002_auth.sql once in the D1 console.
