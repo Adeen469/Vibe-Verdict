@@ -2,6 +2,11 @@ import { scoreCategories } from "./scoring";
 import type { AuditReport, Env, Finding } from "./types";
 
 const WEIGHTS = { Security: 25, "Code quality": 7, Legal: 5, Functional: 20 };
+// Workers Free allows 50 subrequests per invocation. The audit request also
+// spends subrequests on Turnstile, rate-limit KV, session D1 and history D1,
+// so GitHub content fetches are hard-capped well below the ceiling:
+// 2 (repo meta + recursive tree) + 25 file contents = 27 GitHub calls max.
+export const MAX_REPO_FILE_FETCHES = 25;
 const KEY_FILES = [
   "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml",
   ".gitignore", "README.md", "tsconfig.json", "wrangler.toml", "wrangler.jsonc",
@@ -72,14 +77,31 @@ export async function auditRepo(raw: string, env: Env, opts: RepoAuditOpts = {})
   const files = tree.tree.filter((t) => t.type === "blob").map((t) => t.path);
   const paths = new Set(files);
 
-  let toScan: string[];
-  if (files.length > 100 || tree.truncated) {
-    toScan = KEY_FILES.filter((k) => paths.has(k));
-    limits.push(`Repo has ${files.length}${tree.truncated ? "+" : ""} files (>100): only top-level + key config files were audited.`);
-  } else {
-    toScan = files.filter((p) => /\.(ts|tsx|js|jsx|json|md|toml|ya?ml|py|go|rs|env\.example)$/i.test(p)).slice(0, 60);
-    limits.push("Static audit via GitHub REST contents API; max 60 text files scanned.");
-  }
+  const textFiles = files.filter((p) =>
+    /\.(ts|tsx|js|jsx|json|md|toml|ya?ml|py|go|rs)$/i.test(p) || p.endsWith(".env.example"));
+  const priority = (p: string): number => {
+    const key = KEY_FILES.indexOf(p);
+    if (key >= 0) return key;
+    if (p.startsWith(".github/workflows/")) return 100;
+    if (/(^|\/)(auth|security|config|settings|middleware|server|api)(\/|\.|$)/i.test(p)) return 200;
+    if (/\.env\.example$/.test(p)) return 300;
+    return 400 + p.split("/").length; // shallower files first
+  };
+  const candidates = [...new Set([...KEY_FILES.filter((k) => paths.has(k)), ...textFiles])];
+  const ranked = candidates.sort((a, b) => priority(a) - priority(b) || a.localeCompare(b));
+  const toScan = ranked.slice(0, MAX_REPO_FILE_FETCHES);
+  if (ranked.length > toScan.length || tree.truncated)
+    limits.push(`Sampled audit: ${toScan.length} of ${files.length}${tree.truncated ? "+" : ""} files content-scanned (key config/security files first) to stay within platform request limits; remaining files were listed but not content-scanned.`);
+  else
+    limits.push(`Static audit via GitHub REST contents API; ${toScan.length} text files scanned.`);
+
+  // Cache so .gitignore/package.json checks reuse the scan fetch (no extra
+  // subrequests) and total content fetches never exceed the cap.
+  const cache = new Map<string, string | null>();
+  const cachedFileText = async (path: string): Promise<string | null> => {
+    if (!cache.has(path)) cache.set(path, await fileText(env, owner, repo, path, opts));
+    return cache.get(path) ?? null;
+  };
 
   // Committed .env is critical regardless of scan set
   const envFiles = files.filter((p) => /(^|\/)\.env(\..+)?$/.test(p) && !p.endsWith(".env.example"));
@@ -88,7 +110,7 @@ export async function auditRepo(raw: string, env: Env, opts: RepoAuditOpts = {})
   if (!paths.has(".gitignore"))
     add("Security", "medium", "No .gitignore", "Root .gitignore missing", "Add .gitignore covering .env*, node_modules, build output.");
   else {
-    const gi = await fileText(env, owner, repo, ".gitignore", opts);
+    const gi = toScan.includes(".gitignore") ? await cachedFileText(".gitignore") : null;
     if (gi && !/\.env/.test(gi))
       add("Security", "medium", ".gitignore does not cover .env", ".env not mentioned", "Add .env* to .gitignore (keep .env.example).");
     else if (gi) add("Security", "pass", ".gitignore covers env files", ".env pattern present", "");
@@ -100,7 +122,7 @@ export async function auditRepo(raw: string, env: Env, opts: RepoAuditOpts = {})
   if (!paths.has("LICENSE") && !paths.has("LICENSE.md"))
     add("Legal", "low", "No LICENSE file", "No license found", "Add a license if others may use this code.");
 
-  const pkg = paths.has("package.json") ? await fileText(env, owner, repo, "package.json", opts) : null;
+  const pkg = toScan.includes("package.json") ? await cachedFileText("package.json") : null;
   if (pkg) {
     try {
       const j = JSON.parse(pkg) as { scripts?: Record<string, string>; dependencies?: object };
@@ -117,7 +139,7 @@ export async function auditRepo(raw: string, env: Env, opts: RepoAuditOpts = {})
   let secretHits = 0;
   for (const path of toScan) {
     if (path === ".gitignore") continue;
-    const text = await fileText(env, owner, repo, path, opts);
+    const text = await cachedFileText(path);
     if (!text) continue;
     for (const [re, label] of SECRET_PATTERNS) {
       if (re.test(text)) {
@@ -127,7 +149,7 @@ export async function auditRepo(raw: string, env: Env, opts: RepoAuditOpts = {})
       }
     }
   }
-  if (!secretHits) add("Security", "pass", "No secret patterns found in scanned files", `${toScan.length} files scanned`, "");
+  if (!secretHits) add("Security", "pass", "No secret patterns found in scanned files", `${toScan.length} files scanned (sampled, key files first)`, "");
   add("Functional", "untested", "Runtime/functional tests not run in this static audit", "Local-agent sandbox exists (Phase 2 scaffold) but a real Docker run is not yet verified, so runtime behaviour is untested — no fake pass", "Run the local agent against a Docker sandbox once Docker verification is complete.");
 
   const { categories, score, verdict } = scoreCategories(findings, WEIGHTS);

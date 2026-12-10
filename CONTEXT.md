@@ -296,3 +296,9 @@ Last updated: 2026-12-10 (all-three auth session)
   `vibe-agent.cmd doctor` printed nothing. Fixed with pathToFileURL
   isMainModule() + regression test; zip rebuilt (43,431 bytes, SHA-256
   808fc7466dcb2e3bb80468c54442510be8a99e6ee67b2277b5de4f340c377af5).
+- 2026-12-11 repo audit subrequest fix: live audit hit Workers Free
+  "Too many subrequests" (up to 60 file fetches + Turnstile/KV/D1).
+  Now hard cap 25 prioritized content fetches (key config/security first,
+  cached .gitignore/package.json) + meta/tree = 27 GitHub calls max;
+  sampled/truncated disclosed in report limits. Raw platform errors no
+  longer leaked to client. Regression test with 500-file tree.

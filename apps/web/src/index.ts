@@ -309,7 +309,8 @@ export default {
         return json({ ...report, historyId });
       } catch (e) {
         const msg = e instanceof Error ? e.message : "Audit failed";
-        const clientError = /^(Invalid URL|Only |URLs with|That host|Private\/|Numeric|A public|Enter a|Repo not found|Too many)/.test(msg);
+        const clientError = /^(Invalid URL|Only |URLs with|That host|Private\/|Numeric|A public|Enter a|Repo not found)/.test(msg);
+        // Never leak raw platform errors (e.g. subrequest limits) to clients.
         if (!clientError) await captureError(env, e, "audit");
         return json({ error: clientError ? msg : "Audit could not be completed" }, clientError ? 400 : 502);
       }
