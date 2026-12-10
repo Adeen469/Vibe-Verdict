@@ -80,35 +80,51 @@ export function detectAuthWall(status: number, finalUrl: string, html: string, h
 }
 
 
-// Worker fetch() auto-decompresses bodies it reads and strips
-// content-encoding, so compression must be probed separately: explicit
-// Accept-Encoding, headers only, body never read (cancelled).
+// Worker fetch() auto-decompresses bodies and can strip
+// content-encoding (observed live 2026-12-10: own site sends
+// Content-Encoding: br externally, yet HEAD/GET probes saw none), so
+// compression is probed several ways, headers only, body cancelled:
+//  1. HEAD with explicit Accept-Encoding
+//  2. GET gzip-only (some runtimes/origins only expose gzip)
+//  3. GET range request (bytes=0-0) with br/gzip — Cloudflare serves a
+//     206 range of the ENCODED file with Content-Encoding intact when
+//     the client explicitly accepts gzip/br (range-request docs), so
+//     this observes compression even when full-body fetch decompresses.
+// wrangler.toml also sets brotli_content_encoding explicitly (default
+// since compat 2024-04-29) so br can be requested/observed at all.
 const COMPRESSION_ENCODINGS = new Set(["gzip", "br", "deflate", "zstd"]);
 export function isCompressedEncoding(enc: string | null): boolean {
   return (enc ?? "").toLowerCase().split(",").some((t) => COMPRESSION_ENCODINGS.has(t.trim()));
 }
 type ProbeFetcher = typeof safeFetch;
+const PROBES: { label: string; method: string; headers: Record<string, string> }[] = [
+  { label: "HEAD", method: "HEAD", headers: { "accept-encoding": "gzip, deflate, br" } },
+  { label: "GET gzip", method: "GET", headers: { "accept-encoding": "gzip" } },
+  { label: "GET range", method: "GET", headers: { "accept-encoding": "br, gzip", range: "bytes=0-0" } },
+];
 export async function probeCompression(url: string, fetcher: ProbeFetcher = safeFetch): Promise<Finding> {
   const base = { category: "Performance" };
   let lastError = "";
-  for (const method of ["HEAD", "GET"] as const) {
+  let sawOkResponse = false;
+  for (const probe of PROBES) {
     try {
-      const r = await fetcher(url, { timeoutMs: 5000, method, headers: { "accept-encoding": "gzip, deflate, br" } });
+      const r = await fetcher(url, { timeoutMs: 5000, method: probe.method, headers: probe.headers });
       const enc = r.response.headers.get("content-encoding");
       const status = r.response.status;
       await r.response.body?.cancel().catch(() => {});
       if (isCompressedEncoding(enc))
-        return { ...base, severity: "pass", title: "Compression enabled", evidence: `content-encoding: ${enc} (${method} probe)`, fix: "" };
-      if (status === 405 || status === 501) { lastError = `${method} not supported (HTTP ${status})`; continue; }
+        return { ...base, severity: "pass", title: "Compression enabled", evidence: `content-encoding: ${enc} (${probe.label} probe)`, fix: "" };
+      if (status === 405 || status === 501) { lastError = `${probe.label} not supported (HTTP ${status})`; continue; }
       if (status >= 400) { lastError = `Compression probe returned HTTP ${status}`; continue; }
-      if (method === "GET")
-        return { ...base, severity: "low", title: "No compression header", evidence: "content-encoding missing on HEAD and GET compression probes", fix: "Enable gzip/brotli compression." };
-      // HEAD succeeded without encoding: some servers only compress GET,
-      // so confirm with GET before reporting a finding.
+      sawOkResponse = true;
+      // No encoding on this probe: try the next probe shape before
+      // reporting a finding (servers/runtimes differ per method).
     } catch (e) {
       lastError = e instanceof Error ? e.message : "fetch error";
     }
   }
+  if (sawOkResponse)
+    return { ...base, severity: "low", title: "No compression header", evidence: "content-encoding missing on HEAD, GET gzip and GET range compression probes", fix: "Enable gzip/brotli compression." };
   return { ...base, severity: "untested", title: "Compression check untested",
     evidence: `Compression probe failed: ${lastError.slice(0, 120) || "unknown error"}`,
     fix: "Re-run the audit; if the probe keeps failing, verify gzip/brotli manually with curl -I -H 'Accept-Encoding: gzip, br'." };

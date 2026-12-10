@@ -25,6 +25,17 @@ describe("compression probe", () => {
     expect(f.severity).toBe("low");
     expect(f.title).toBe("No compression header");
   });
+  it("passes via range probe when HEAD/GET expose no encoding", async () => {
+    const f = await probeCompression("https://example.com/", async (_u, opts) =>
+      opts?.headers?.range ? result(206, "br") : result(200));
+    expect(f.severity).toBe("pass");
+    expect(f.evidence).toContain("range");
+  });
+  it("passes via gzip-only GET probe", async () => {
+    const f = await probeCompression("https://example.com/", async (_u, opts) =>
+      opts?.headers?.["accept-encoding"] === "gzip" ? result(200, "gzip") : result(200));
+    expect(f.severity).toBe("pass");
+  });
   it("falls back to GET when HEAD unsupported", async () => {
     const f = await probeCompression("https://example.com/", async (_u, opts) =>
       opts?.method === "HEAD" ? result(405) : result(200, "gzip"));

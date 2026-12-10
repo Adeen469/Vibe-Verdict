@@ -23,7 +23,7 @@ describe("self-audit config (wrangler flag + _headers + canonical)", () => {
   it("wrangler.toml sets global_fetch_strictly_public at top level and both envs", () => {
     const toml = read("wrangler.toml");
     const occurrences = toml.match(
-      /compatibility_flags = \["global_fetch_strictly_public"\]/g,
+      /compatibility_flags = \["global_fetch_strictly_public", "brotli_content_encoding"\]/g,
     );
     expect(occurrences).toHaveLength(3);
   });

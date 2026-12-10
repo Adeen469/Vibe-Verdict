@@ -4,7 +4,10 @@ compatibility_date = "2025-12-01"
 # Self-audit fix 2026-12-10: without this flag, Worker fetch() to a
 # same-account workers.dev URL is short-circuited (error 1042 / cached
 # 404), so auditing our own production URL returned false 404 findings.
-compatibility_flags = ["global_fetch_strictly_public"]
+# brotli_content_encoding (default since compat 2024-04-29, explicit here):
+# lets Worker fetch() request/observe br content-encoding for the
+# compression probe instead of silently receiving identity/gzip only.
+compatibility_flags = ["global_fetch_strictly_public", "brotli_content_encoding"]
 workers_dev = true
 preview_urls = false
 
@@ -17,7 +20,7 @@ run_worker_first = ["/api/*"]
 # Then gate it with Cloudflare Access (see docs/PREVIEW.md) BEFORE sharing.
 [env.preview]
 name = "vibe-verdict-preview"
-compatibility_flags = ["global_fetch_strictly_public"]
+compatibility_flags = ["global_fetch_strictly_public", "brotli_content_encoding"]
 workers_dev = true
 preview_urls = false
 
@@ -33,7 +36,7 @@ preview_urls = false
 # D1 dashboard Console 2026-12-10 (all statements executed).
 [env.production]
 name = "vibe-verdict"
-compatibility_flags = ["global_fetch_strictly_public"]
+compatibility_flags = ["global_fetch_strictly_public", "brotli_content_encoding"]
 workers_dev = true
 preview_urls = false
 

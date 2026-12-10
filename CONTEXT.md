@@ -166,3 +166,11 @@ Last updated: 2026-12-10 (header logo fix session)
   Compressed => pass, genuinely uncompressed => low finding kept,
   probe failure/unsupported => Untested + reason (no false fail).
   Regression tests: apps/web/test/compression.test.ts.
+- Compression probe v2 2026-12-10: live self-audit still 99/100 with
+  low "No compression header" (HEAD+GET probes saw no content-encoding
+  although site sends br externally; Worker fetch decompresses/strips).
+  Fix: brotli_content_encoding flag explicit in wrangler.toml (top +
+  preview + production; default since compat 2024-04-29) and probe now
+  tries HEAD, gzip-only GET, then range GET (bytes=0-0, br/gzip) —
+  Cloudflare range responses carry Content-Encoding of the encoded
+  file. Genuinely uncompressed still low; probe failure Untested+reason.
