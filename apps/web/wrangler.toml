@@ -22,27 +22,27 @@ preview_urls = false
 # GitHub REST limit applies; with it, 5000 req/hr.
 
 # Phase 5 production environment — deploy authorized by Bilal 2026-12-10.
-# D1 block stays commented out until Bilal creates the database
-# (wrangler d1 create vibe-verdict-db), pastes its database_id, and
-# applies migrations; until then history/jobs use in-memory fallback.
-# The placeholder database_id must never be active — it fails deploy.
+# D1 database vibe-verdict-db created by Bilal 2026-12-10; binding DB
+# enabled below for preview+production. Migration still must be applied
+# (apps/web/migrations/0001_init.sql) via dashboard Console or wrangler
+# before history/jobs persist; until then code falls back gracefully.
 [env.production]
 name = "vibe-verdict"
 workers_dev = true
 preview_urls = false
 
-# [[env.production.d1_databases]]
-# binding = "DB"
-# database_name = "vibe-verdict-db"
-# database_id = "REPLACE_WITH_D1_DATABASE_ID"
-# migrations_dir = "migrations"
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "vibe-verdict-db"
+database_id = "91c3b0f2-6751-4692-997c-f2c98f1e4de6"
+migrations_dir = "migrations"
 
-# Preview D1 (optional; without it history/jobs use in-memory fallback):
-# [[env.preview.d1_databases]]
-# binding = "DB"
-# database_name = "vibe-verdict-db"
-# database_id = "REPLACE_WITH_D1_DATABASE_ID"
-# migrations_dir = "migrations"
+# Preview D1 (same database as production for now):
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "vibe-verdict-db"
+database_id = "91c3b0f2-6751-4692-997c-f2c98f1e4de6"
+migrations_dir = "migrations"
 
 # --- Cloudflare-max optional bindings (Bilal approved 2026-12-10) ---------
 # ALL blocks below stay COMMENTED until Bilal creates each resource in his
@@ -92,7 +92,7 @@ preview_urls = false
 # binding = "REPORTS_BUCKET"
 # bucket_name = "vibe-verdict-reports"
 #
-# 4) D1 database (already documented above): "vibe-verdict-db", binding DB.
+# 4) D1 database "vibe-verdict-db", binding DB — CREATED + ENABLED above.
 
 # Cron cleanup is ACTIVE (no resource needed): hourly, deletes reports
 # past 72h expiry + jobs older than 72h (D1 or in-memory fallback).

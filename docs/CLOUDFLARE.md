@@ -17,11 +17,14 @@ Never put secret values in chat or git.
 | Secret | — | `GITHUB_PAT` | unauthenticated GitHub rate limit |
 
 ## Dashboard steps
-1. **D1**: Storage & Databases → D1 → Create database →
-   `vibe-verdict-db`. Copy its database_id into the commented
-   `[[env.*.d1_databases]]` block (binding `DB`), uncomment, apply
-   migrations: `wrangler d1 migrations apply vibe-verdict-db --env preview`
-   (and `--env production`), redeploy.
+1. **D1** ✅ created by Bilal 2026-12-10 (`vibe-verdict-db`, binding `DB`
+   enabled in wrangler.toml for preview+production). **Migration still
+   needs applying**: paste the SQL from `apps/web/migrations/0001_init.sql`
+   into the D1 dashboard Console (Storage & Databases → D1 →
+   vibe-verdict-db → Console) and run it, OR from `apps/web`:
+   `npx wrangler d1 migrations apply vibe-verdict-db --env preview`
+   (remote). Then redeploy. Until migration is applied, tables don't
+   exist and history/jobs won't persist.
 2. **KV**: Storage & Databases → KV → Create namespace →
    `vibe-verdict-rate-limit`. Copy the namespace id into the commented
    `[[env.*.kv_namespaces]]` block (binding `RATE_LIMIT_KV`), uncomment,

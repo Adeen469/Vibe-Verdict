@@ -68,7 +68,7 @@ Last updated: 2026-12-10 (header logo fix session)
   NOT deployed). Real Docker verification still pending: is VM me
   Docker nahi hai (`docker: not found`), Bilal ki machine par verify hoga.
 - Baki: real Docker run verification, agent release publish (template
-  VIBE_AGENT_URL), D1 create+migrate (Bilal), pairing codes D1 wiring.
+  VIBE_AGENT_URL), D1 migration apply (Bilal), pairing codes D1 wiring.
 - Production deploy (Phase 5) authorized by Bilal 2026-12-10 ("Deploy
   krde"). Prep done: production D1 block in wrangler.toml commented out
   (placeholder database_id deploy fail karta; D1 banne tak history/jobs
@@ -77,9 +77,11 @@ Last updated: 2026-12-10 (header logo fix session)
   deploy command `npx wrangler deploy --env production`,
   preview command `npx wrangler versions upload --env production`.
   Expected URL: https://vibe-verdict.mr-adeen469.workers.dev
-  Optional secret: GITHUB_PAT (production env). D1 baad me: database
-  `vibe-verdict-db` banao, binding `DB`, database_id wrangler.toml me
-  uncomment karke paste karo, migration apply karo, redeploy.
+  Optional secret: GITHUB_PAT (production env). D1 `vibe-verdict-db`
+  created by Bilal 2026-12-10, binding `DB` enabled in wrangler.toml
+  (preview+production). Migration `apps/web/migrations/0001_init.sql`
+  still needs applying by Bilal (dashboard Console paste or wrangler
+  d1 migrations apply), then redeploy.
 - Phase 6 (Bilal ke explicit kehne par hi): Google/GitHub auth, private
   repos, dedicated Gmail + App Password email reports, Turnstile/Sentry.
 - Audit findings fixed 2026-12-10: CI workflow
@@ -125,3 +127,7 @@ Last updated: 2026-12-10 (header logo fix session)
   wrangler.toml blocks commented with exact names; steps in
   docs/CLOUDFLARE.md. Bilal creates resources + uncomments to enable.
   Health endpoint reports binding booleans.
+
+- D1 enabled 2026-12-10: Bilal created `vibe-verdict-db`; wrangler.toml
+  binding `DB` active for preview+production. Migration pending Bilal:
+  `apps/web/migrations/0001_init.sql` via D1 Console or wrangler.
