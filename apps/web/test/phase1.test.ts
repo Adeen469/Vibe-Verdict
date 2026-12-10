@@ -101,3 +101,15 @@ describe("agent pairing", () => {
     await expect(claimPairingCode(code, 1_000_000 + 11 * 60_000)).rejects.toThrow();
   });
 });
+
+import { detectAuthWall } from "../src/url-audit";
+describe("auth wall detection", () => {
+  it("detects Cloudflare Access redirect and sign-in markers", () => {
+    expect(detectAuthWall(200, "https://team.cloudflareaccess.com/login", "", new Headers())).toMatch(/Access/);
+    expect(detectAuthWall(200, "https://example.com/", "<title>Sign in · Cloudflare Access</title>", new Headers())).toMatch(/wall/);
+  });
+  it("detects 401/403 and auth headers, ignores normal pages", () => {
+    expect(detectAuthWall(403, "https://example.com/", "", new Headers())).toMatch(/403/);
+    expect(detectAuthWall(200, "https://example.com/", "<h1>Hi</h1>", new Headers())).toBeNull();
+  });
+});

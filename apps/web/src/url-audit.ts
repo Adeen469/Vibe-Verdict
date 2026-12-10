@@ -67,12 +67,41 @@ export function headerFindings(headers: Headers, finalUrl: string): Finding[] {
   return f;
 }
 
+
+export function detectAuthWall(status: number, finalUrl: string, html: string, headers: Headers): string | null {
+  let host = "";
+  try { host = new URL(finalUrl).hostname; } catch { /* ignore */ }
+  if (host.endsWith("cloudflareaccess.com")) return "Redirected to Cloudflare Access sign-in";
+  if (headers.get("cf-access-domain") || headers.get("www-authenticate")) return "Authentication challenge header present";
+  if (/cloudflare access|sign in to [^<]{0,80}cloudflare|log in to [^<]{0,80}cloudflare workers/i.test(html))
+    return "Sign-in wall page detected (Cloudflare Access markers)";
+  if (status === 401 || status === 403) return `HTTP ${status} — authentication/authorization required`;
+  return null;
+}
+
 export async function auditUrl(raw: string): Promise<AuditReport> {
   const start = assertPublicUrl(raw);
   const findings: Finding[] = [];
   const main = await safeFetch(start.toString());
   const html = await readCapped(main.response);
   const final = new URL(main.finalUrl);
+  const wall = detectAuthWall(main.response.status, main.finalUrl, html, main.response.headers);
+  if (wall) {
+    return {
+      kind: "url", target: main.finalUrl, phase: 1,
+      scopeNote: `Blocked: ${wall}. The audit fetched a login wall, not the real page, so headers/SEO/accessibility/performance were not scored. Re-run on a public URL or after granting access.`,
+      score: 0, verdict: "Blocked",
+      categories: Object.entries(WEIGHTS).map(([name, weight]) => ({ name, weight, score: 0 })),
+      findings: Object.keys(WEIGHTS).map((category) => ({
+        category, severity: "untested" as const,
+        title: `${category} checks blocked by login wall`,
+        evidence: wall,
+        fix: "Make the page publicly reachable for the audit, or grant the auditor access, then re-run.",
+      })),
+      limits: ["Login-walled pages are reported Blocked/Untested, never scored from the sign-in page"],
+      generatedAt: new Date().toISOString(),
+    };
+  }
 
   if (main.response.status >= 400)
     findings.push({ category: "Functional", severity: "high", title: `Homepage returned HTTP ${main.response.status}`, evidence: main.finalUrl, fix: "Fix the server error / broken route." });

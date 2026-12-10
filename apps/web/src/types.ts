@@ -12,7 +12,7 @@ export interface AuditReport {
   phase: 1;
   scopeNote: string;
   score: number;
-  verdict: "Ready" | "Needs Work" | "Do Not Launch";
+  verdict: "Ready" | "Needs Work" | "Do Not Launch" | "Blocked";
   categories: { name: string; score: number; weight: number }[];
   findings: Finding[];
   limits: string[];

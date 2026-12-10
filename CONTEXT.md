@@ -64,6 +64,11 @@ Last updated: 2026-12-10 (night build session)
   (.github/workflows/ci.yml — lint/typecheck/tests/gitleaks on push+PR),
   MIT LICENSE added, runtime/functional untested wording corrected
   (agent sandbox scaffold exists, real Docker run unverified).
+  URL audit now detects Cloudflare Access/login walls and reports
+  Blocked/Untested instead of false findings from the sign-in page;
+  canonical link added to homepage. NOTE: GitHub App lacks workflows
+  permission, so ci.yml could not be pushed via connector (403) —
+  Bilal must add it via GitHub UI or grant workflows permission.
 - Blockers: teammates ke emails Cloudflare Access policy me add karna
   (Bilal dashboard), GITHUB_PAT secret
   optional (Bilal Wrangler prompt me), koi credential chat me nahi.
