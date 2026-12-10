@@ -1,6 +1,6 @@
 # Vibe Verdict — Project Context
 
-Last updated: 2026-12-10 (production deploy prep session)
+Last updated: 2026-12-10 (header logo fix session)
 
 ## Kya banana hai (plan / decisions)
 
@@ -91,6 +91,9 @@ Last updated: 2026-12-10 (production deploy prep session)
   canonical link added to homepage. NOTE: GitHub App lacks workflows
   permission, so ci.yml could not be pushed via connector (403) —
   Bilal must add it via GitHub UI or grant workflows permission.
+- Header logo fix 2026-12-10: inline SVG 44px, transparent (no cream
+  box), theme-aware — light me dark V + green check, dark me cream V +
+  green check (CSS vars). Favicon cream bg ke saath same design.
 - Blockers: teammates ke emails Cloudflare Access policy me add karna
   (Bilal dashboard), GITHUB_PAT secret
   optional (Bilal Wrangler prompt me), koi credential chat me nahi.
