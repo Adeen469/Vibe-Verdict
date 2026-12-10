@@ -79,6 +79,41 @@ export function detectAuthWall(status: number, finalUrl: string, html: string, h
   return null;
 }
 
+
+// Worker fetch() auto-decompresses bodies it reads and strips
+// content-encoding, so compression must be probed separately: explicit
+// Accept-Encoding, headers only, body never read (cancelled).
+const COMPRESSION_ENCODINGS = new Set(["gzip", "br", "deflate", "zstd"]);
+export function isCompressedEncoding(enc: string | null): boolean {
+  return (enc ?? "").toLowerCase().split(",").some((t) => COMPRESSION_ENCODINGS.has(t.trim()));
+}
+type ProbeFetcher = typeof safeFetch;
+export async function probeCompression(url: string, fetcher: ProbeFetcher = safeFetch): Promise<Finding> {
+  const base = { category: "Performance" };
+  let lastError = "";
+  for (const method of ["HEAD", "GET"] as const) {
+    try {
+      const r = await fetcher(url, { timeoutMs: 5000, method, headers: { "accept-encoding": "gzip, deflate, br" } });
+      const enc = r.response.headers.get("content-encoding");
+      const status = r.response.status;
+      await r.response.body?.cancel().catch(() => {});
+      if (isCompressedEncoding(enc))
+        return { ...base, severity: "pass", title: "Compression enabled", evidence: `content-encoding: ${enc} (${method} probe)`, fix: "" };
+      if (status === 405 || status === 501) { lastError = `${method} not supported (HTTP ${status})`; continue; }
+      if (status >= 400) { lastError = `Compression probe returned HTTP ${status}`; continue; }
+      if (method === "GET")
+        return { ...base, severity: "low", title: "No compression header", evidence: "content-encoding missing on HEAD and GET compression probes", fix: "Enable gzip/brotli compression." };
+      // HEAD succeeded without encoding: some servers only compress GET,
+      // so confirm with GET before reporting a finding.
+    } catch (e) {
+      lastError = e instanceof Error ? e.message : "fetch error";
+    }
+  }
+  return { ...base, severity: "untested", title: "Compression check untested",
+    evidence: `Compression probe failed: ${lastError.slice(0, 120) || "unknown error"}`,
+    fix: "Re-run the audit; if the probe keeps failing, verify gzip/brotli manually with curl -I -H 'Accept-Encoding: gzip, br'." };
+}
+
 export async function auditUrl(raw: string): Promise<AuditReport> {
   const start = assertPublicUrl(raw);
   const findings: Finding[] = [];
@@ -114,7 +149,8 @@ export async function auditUrl(raw: string): Promise<AuditReport> {
   if (main.ms > 3000) perf("medium", "Slow first response", `${main.ms} ms`, "Reduce server response time (TTFB).");
   else perf("pass", "Response time OK", `${main.ms} ms`, "");
   const enc = main.response.headers.get("content-encoding");
-  if (!enc) perf("low", "No compression header", "content-encoding missing", "Enable gzip/brotli compression.");
+  if (isCompressedEncoding(enc)) perf("pass", "Compression enabled", `content-encoding: ${enc}`, "");
+  else findings.push(await probeCompression(main.finalUrl));
   if (!main.response.headers.get("cache-control"))
     perf("low", "No Cache-Control header", "cache-control missing", "Set cache headers for static assets.");
 

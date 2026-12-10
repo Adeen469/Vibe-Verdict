@@ -69,7 +69,7 @@ export interface FetchResult {
 /** Fetch with manual redirects; every hop is SSRF-validated. */
 export async function safeFetch(
   raw: string,
-  opts: { timeoutMs?: number; maxRedirects?: number; method?: string } = {},
+  opts: { timeoutMs?: number; maxRedirects?: number; method?: string; headers?: Record<string, string> } = {},
 ): Promise<FetchResult> {
   const timeoutMs = opts.timeoutMs ?? 10_000;
   const maxRedirects = opts.maxRedirects ?? 5;
@@ -83,7 +83,7 @@ export async function safeFetch(
       method: opts.method ?? "GET",
       redirect: "manual",
       signal: AbortSignal.timeout(remaining),
-      headers: { "user-agent": "VibeVerdict-Phase1-Audit/0.1 (+fetch-based checks)" },
+      headers: { "user-agent": "VibeVerdict-Phase1-Audit/0.1 (+fetch-based checks)", ...opts.headers },
     });
     const loc = res.headers.get("location");
     if ([301, 302, 303, 307, 308].includes(res.status) && loc) {

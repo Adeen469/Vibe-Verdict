@@ -156,3 +156,13 @@ Last updated: 2026-12-10 (header logo fix session)
   as src/index.ts SECURITY_HEADERS for static HTML. Canonical link
   corrected from preview URL to production URL. Regression test:
   apps/web/test/self-audit-config.test.ts.
+- Compression false finding fixed 2026-12-10: own production audit scored
+  99/100 Ready with only "[low] No compression header", but externally
+  curl shows Content-Encoding: br. Root cause: Worker fetch()
+  auto-decompresses the body it reads and strips content-encoding.
+  Fix: url-audit.ts now runs a dedicated compression probe (HEAD, then
+  GET fallback, explicit Accept-Encoding: gzip, deflate, br, body never
+  read/cancelled) via SSRF-safe safeFetch (now accepts extra headers).
+  Compressed => pass, genuinely uncompressed => low finding kept,
+  probe failure/unsupported => Untested + reason (no false fail).
+  Regression tests: apps/web/test/compression.test.ts.
