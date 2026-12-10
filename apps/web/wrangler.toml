@@ -50,16 +50,15 @@ migrations_dir = "migrations"
 # fallbacks for every binding, so deploy never breaks without them.
 # Full steps: docs/CLOUDFLARE.md
 #
-# 1) KV rate limiting — create namespace "vibe-verdict-rate-limit"
-#    (dashboard: Storage & Databases -> KV -> Create, or:
-#     wrangler kv namespace create vibe-verdict-rate-limit)
-#    Fallback without it: in-memory per-isolate limiter.
-# [[env.preview.kv_namespaces]]
-# binding = "RATE_LIMIT_KV"
-# id = "REPLACE_WITH_KV_NAMESPACE_ID"
-# [[env.production.kv_namespaces]]
-# binding = "RATE_LIMIT_KV"
-# id = "REPLACE_WITH_KV_NAMESPACE_ID"
+# 1) KV rate limiting — namespace "vibe-verdict-rate-limit" CREATED by
+#    Bilal 2026-12-10; binding RATE_LIMIT_KV enabled below for
+#    preview+production (fallback in code: in-memory per-isolate limiter).
+[[env.preview.kv_namespaces]]
+binding = "RATE_LIMIT_KV"
+id = "b5872b9096ca4fd6985e11307265c179"
+[[env.production.kv_namespaces]]
+binding = "RATE_LIMIT_KV"
+id = "b5872b9096ca4fd6985e11307265c179"
 #
 # 2) Queues audit-job dispatch — create queue "vibe-verdict-audit-jobs"
 #    (dashboard: Compute -> Queues -> Create, or:

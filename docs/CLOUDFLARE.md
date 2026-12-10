@@ -25,11 +25,10 @@ Never put secret values in chat or git.
    `npx wrangler d1 migrations apply vibe-verdict-db --env preview`
    (remote). Then redeploy. Until migration is applied, tables don't
    exist and history/jobs won't persist.
-2. **KV**: Storage & Databases → KV → Create namespace →
-   `vibe-verdict-rate-limit`. Copy the namespace id into the commented
-   `[[env.*.kv_namespaces]]` block (binding `RATE_LIMIT_KV`), uncomment,
-   redeploy. Rate limits then apply across isolates (approx., KV is
-   eventually consistent).
+2. **KV** ✅ created by Bilal 2026-12-10 (`vibe-verdict-rate-limit`,
+   binding `RATE_LIMIT_KV` enabled in wrangler.toml for
+   preview+production). Rate limits apply across isolates after redeploy
+   (approx., KV is eventually consistent).
 3. **Queues**: Compute → Queues → Create queue →
    `vibe-verdict-audit-jobs`. Uncomment both producer + consumer blocks
    (binding `AUDIT_QUEUE`), redeploy. Job creation then dispatches via

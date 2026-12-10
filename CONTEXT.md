@@ -131,3 +131,6 @@ Last updated: 2026-12-10 (header logo fix session)
 - D1 enabled 2026-12-10: Bilal created `vibe-verdict-db`; wrangler.toml
   binding `DB` active for preview+production. Migration pending Bilal:
   `apps/web/migrations/0001_init.sql` via D1 Console or wrangler.
+- KV enabled 2026-12-10: Bilal created namespace
+  `vibe-verdict-rate-limit`; wrangler.toml binding `RATE_LIMIT_KV`
+  active for preview+production. Takes effect on next redeploy.
