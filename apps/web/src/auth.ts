@@ -38,9 +38,18 @@ export interface LoginProfile {
   name: string | null; githubTokenEnc: string | null;
 }
 const normEmail = (e: string | null) => e?.trim().toLowerCase() || null;
-/** Secrets pasted via .env/dashboard can carry stray whitespace/newlines;
- *  trim before use so a paste artifact cannot break OAuth/HMAC. */
-export const cleanSecret = (v: string | undefined) => v?.trim() || undefined;
+/** Secrets pasted via .env/dashboard can carry stray whitespace/newlines
+ *  or surrounding quotes (KEY="value" copied whole); strip those paste
+ *  artifacts before use so they cannot break OAuth/HMAC. Real Google/
+ *  GitHub client ids/secrets never start+end with a matching quote. */
+export const cleanSecret = (v: string | undefined) => {
+  let s = v?.trim();
+  if (s && s.length >= 2 &&
+      ((s.startsWith('"') && s.endsWith('"')) ||
+       (s.startsWith("'") && s.endsWith("'"))))
+    s = s.slice(1, -1).trim();
+  return s || undefined;
+};
 const cleanEnv = (env: Env): Env => ({ ...env,
   APP_SECRET: cleanSecret(env.APP_SECRET),
   GOOGLE_CLIENT_ID: cleanSecret(env.GOOGLE_CLIENT_ID),
@@ -107,9 +116,14 @@ export interface AuthStore {
 }
 export class AuthUnavailable extends Error {}
 export class AuthConflict extends Error {}
-/** Non-sensitive stage code for login diagnostics (no secrets/tokens). */
+/** Non-sensitive stage code for login diagnostics (no secrets/tokens).
+ *  providerError is the provider's own OAuth error code only (e.g.
+ *  invalid_client, invalid_grant, bad_verification_code) — safe to show. */
 export class LoginStageError extends Error {
-  constructor(public code: string, message: string) { super(message); this.name="LoginStageError"; }
+  constructor(public code: string, message: string,
+              public providerError?: string) {
+    super(message); this.name = "LoginStageError";
+  }
 }
 
 // Internal detail (migrations 0002/0003 not applied) stays in docs/SECRETS.md;
@@ -688,10 +702,14 @@ export async function exchangeCode(
   const tokenJson = (await tokenRes.json().catch(() => ({}))) as
     { access_token?: string; error?: string };
   if (!tokenRes.ok || !tokenJson.access_token) {
-    // Provider error code only (e.g. invalid_client) — never the code/token.
-    const detail = /^[a-z_]+$/.test(tokenJson.error ?? "") ? `:${tokenJson.error}` : "";
+    // Provider error code only (e.g. invalid_client, invalid_grant,
+    // redirect_uri_mismatch, bad_verification_code) — never code/token/secret.
+    // Note GitHub returns HTTP 200 with an error JSON for a bad code.
+    const providerError = /^[a-z0-9_]+$/i.test(tokenJson.error ?? "")
+      ? tokenJson.error : undefined;
     throw new LoginStageError("token_exchange_failed",
-      `OAuth token exchange failed (HTTP ${tokenRes.status}${detail})`);
+      `OAuth token exchange failed (HTTP ${tokenRes.status}` +
+      `${providerError ? `:${providerError}` : ""})`, providerError);
   }
   const accessToken = tokenJson.access_token;
   const auth = { authorization: `Bearer ${accessToken}`, accept: "application/json",

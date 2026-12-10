@@ -117,9 +117,32 @@ describe("OAuth state + PKCE + session", () => {
       .catch((e: unknown) => e) as LoginStageError;
     expect(err).toBeInstanceOf(LoginStageError);
     expect(err.code).toBe("token_exchange_failed");
+    expect(err.providerError).toBe("invalid_client");
     expect(err.message).toContain("invalid_client");
     expect(err.message).not.toContain("secretcode");
     expect(err.message).not.toContain("g-secret");
+  });
+  it("GitHub token failure (HTTP 200 + error JSON) -> providerError", async () => {
+    const { url, stateCookie } = await buildAuthorizeUrl(AUTH_ENV, "github", "https://site.example");
+    const state = new URL(url).searchParams.get("state");
+    const fetchImpl = (async () =>
+      Response.json({ error: "bad_verification_code" })) as typeof fetch;
+    const req = new Request(
+      `https://site.example/api/auth/callback/github?code=secretcode&state=${state}`,
+      { headers: { cookie: stateCookie.split(";")[0] } });
+    const err = await completeLogin(AUTH_ENV, req, "github", fetchImpl)
+      .catch((e: unknown) => e) as LoginStageError;
+    expect(err.code).toBe("token_exchange_failed");
+    expect(err.providerError).toBe("bad_verification_code");
+    expect(err.message).not.toContain("secretcode");
+    expect(err.message).not.toContain("gh-secret");
+  });
+  it("quoted/whitespace-pasted secrets are cleaned before use", async () => {
+    const { url } = await buildAuthorizeUrl(
+      { ...AUTH_ENV, GITHUB_CLIENT_ID: '  "gh-id"  ' }, "github", "https://site.example");
+    expect(new URL(url).searchParams.get("client_id")).toBe("gh-id");
+    expect(authConfig({ ...AUTH_ENV,
+      GOOGLE_CLIENT_SECRET: "'g-secret'\n" }).google).toBe(true);
   });
   it("AES-GCM roundtrip; wrong secret fails closed", async () => {
     const enc = await encryptSecret("s1", "token-value");

@@ -138,8 +138,11 @@ export default {
           ? e.message : "Login could not be completed. Please try again.";
         const h = new Headers({ "cache-control": "no-store" });
         h.append("set-cookie", clearStateCookie());
+        const providerError = e instanceof LoginStageError
+          ? e.providerError : undefined;
         return withHeaders(new Response(JSON.stringify(
-          { error: "Login failed", reason, code }),
+          { error: "Login failed", reason, code,
+            ...(providerError ? { providerError } : {}) }),
           { status: e instanceof AuthConflict ? 409 : 400, headers: { ...Object.fromEntries(h),
             "content-type": "application/json",
             "set-cookie": clearStateCookie() } }));

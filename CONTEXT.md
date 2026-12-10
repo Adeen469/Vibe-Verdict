@@ -265,3 +265,10 @@ Last updated: 2026-12-10 (all-three auth session)
   stage+error name/message only (no code/token/secret), OAuth secrets
   whitespace-trimmed before use (.env paste artifact guard). Root cause
   pending Bilal retest code.
+- 2026-12-10 both Google + GitHub callbacks token_exchange_failed.
+  PKCE verified correct (S256, 43-char verifier/challenge; GitHub OAuth
+  Apps support PKCE since 2025) — not omitted. Added safe `providerError`
+  (invalid_client/invalid_grant/bad_verification_code etc.) to callback
+  JSON + surrounding-quote stripping in cleanSecret (.env paste guard).
+  Root cause pending Bilal retest providerError; likely secret value
+  mismatch/paste artifact in Cloudflare Runtime secrets.
