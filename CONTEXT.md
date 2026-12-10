@@ -104,3 +104,8 @@ Last updated: 2026-12-10 (header logo fix session)
   check). Sirf cream background hataya, dark V theme-aware
   (light #0a071f / dark #fcf9f0 via currentColor), green check green,
   transparent, 48px height. Logo kabhi redraw/redesign mat karo.
+- UI tweaks 2026-12-10 (Bilal): header logo ~10% chota (48px -> 43px
+  height, 52px width, design unchanged), logo ke bazu wala "Vibe
+  Verdict" text hataya (aria-label rakha), layout full-width
+  (960px max-width container hataya; header/main/footer width:100%,
+  24px side padding, mobile 16px).
