@@ -302,3 +302,18 @@ Last updated: 2026-12-10 (all-three auth session)
   cached .gitignore/package.json) + meta/tree = 27 GitHub calls max;
   sampled/truncated disclosed in report limits. Raw platform errors no
   longer leaked to client. Regression test with 500-file tree.
+- 2026-12-11 sandbox flow wired end-to-end (Bilal: paired agent, "kuch
+  nhi hora" — pairing alone did nothing): agent `vibe-agent start`
+  (vibe-agent.cmd start) polls claim endpoint with backoff/heartbeat,
+  clones public GitHub repo depth-1 (no token; private = Blocked +
+  reason), Docker sandbox via runSandbox onReady, endpoint-security +
+  browser (Playwright if installed) + Lighthouse + small load test +
+  disaster (Untested + reason, no hooks), redacted capped result posted,
+  clone/container cleanup, Ctrl-C clean. Website Local agent section:
+  repo input + Start complete sandbox audit (login + Turnstile), creates
+  /api/jobs, polls queued/claimed/running/done/failed, shows findings.
+  Server: repo-only normalized target, owner-bound claim/progress/result,
+  result sanitize/cap/redact. Agent zip rebuilt 51,447 bytes SHA-256
+  a60cc74067bda080b01c3641f1fd038600013c1e118a5aa37bea6118a334e53c.
+  Real Docker run on Bilal's machine still unverified — he tests next:
+  re-download zip, vibe-agent.cmd start (leave open), website sandbox audit.

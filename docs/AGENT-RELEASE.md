@@ -29,3 +29,5 @@ as `vibe-agent.zip` (top folder `vibe-agent/`), update
 checksum, run tests, push.
 
 GitHub Actions template `VIBE_AGENT_URL` points at the production download.
+
+After pairing, run `vibe-agent.cmd start` (Windows) / `./vibe-agent.sh start` (Linux) and leave the window open — it polls for sandbox jobs; pairing alone does not start anything. Ctrl-C stops.

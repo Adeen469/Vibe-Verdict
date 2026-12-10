@@ -75,6 +75,7 @@ export async function runSandbox({
   exec = execCapture,
   fetchImpl = fetch,
   log = console.log,
+  onReady = null,
 } = {}) {
   const repoDir = resolve(repoPath ?? '');
   if (!repoPath || !existsSync(repoDir) || !statSync(repoDir).isDirectory()) {
@@ -141,6 +142,7 @@ export async function runSandbox({
       throw new Error(`${err.message}${tail ? `\n--- container logs (tail) ---\n${tail}` : ''}`);
     }
     log(`Sandbox app is up: ${url} (127.0.0.1 only, repo: ${basename(repoDir)})`);
+    if (onReady) await onReady({ url, stack: plan.stack, hostPort });
 
     if (!checkOnly) {
       log('Press Ctrl-C to stop and remove the sandbox.');

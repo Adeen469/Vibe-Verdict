@@ -51,3 +51,5 @@ new token and invalidates the old one for that agent slot.
   the sandbox only receives dummy values for names in `.env.example`.
 - Without Docker the agent reports a partial-audit limitation and exits
   nonzero rather than pretending complete testing ran.
+
+After pairing, run `vibe-agent.cmd start` (Windows) / `./vibe-agent.sh start` (Linux) and leave the window open — it polls for sandbox jobs; pairing alone does not start anything. Ctrl-C stops.

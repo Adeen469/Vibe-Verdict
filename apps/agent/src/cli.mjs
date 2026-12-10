@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { runDoctor } from './doctor.mjs';
 import { pairAgent } from './pair.mjs';
 import { runSandbox } from './run.mjs';
+import { startAgent } from './start.mjs';
 import { execCapture } from './docker.mjs';
 import { runBrowserChecks, runLighthouse } from '../../../packages/test-runners/src/browser.mjs';
 
@@ -15,6 +16,9 @@ Usage:
       and never printed.
   vibe-agent doctor
       Check node and Docker availability.
+  vibe-agent start
+      Poll the paired server for sandbox jobs and run them locally.
+      Leave this window open; Ctrl-C stops. Pair first (see above).
   vibe-agent run <repo-path> [--port N] [--timeout SECONDS] [--check]
       Build and run the repo in a capped Docker sandbox (2 CPU, 4g RAM,
       256 PIDs, read-only rootfs, 127.0.0.1 only), wait for it to answer
@@ -55,6 +59,10 @@ export async function main(argv = process.argv.slice(2)) {
     if (!command || command === '--help' || command === '-h' || command === 'help') {
       console.log(HELP);
       return command ? 0 : 2;
+    }
+    if (command === 'start') {
+      if (rest.length) { console.error('Usage: vibe-agent start'); return 2; }
+      return await startAgent();
     }
     if (command === 'doctor') {
       return await runDoctor();

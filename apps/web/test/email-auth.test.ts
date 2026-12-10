@@ -190,7 +190,7 @@ describe("authorization ownership", () => {
       method: "POST",
       headers: { "content-type": "application/json",
         cookie: `vv_session=${a.sessionToken}` },
-      body: JSON.stringify({ kind: "url", target: "https://example.com" }),
+      body: JSON.stringify({ kind: "repo", target: "Adeen469/Vibe-Verdict" }),
     }), ENV);
     expect(created.status).toBe(202);
     const { id } = await created.json() as { id: string };

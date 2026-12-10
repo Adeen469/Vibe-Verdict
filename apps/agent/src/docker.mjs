@@ -39,20 +39,20 @@ export function buildDockerBuildArgs({ image, dockerfilePath, contextDir }) {
 }
 
 /** Run a command, capturing output. Never throws on nonzero exit. */
-export function execCapture(cmd, args, { timeoutMs = 120_000 } = {}) {
+export function execCapture(cmd, args, { timeoutMs = 120_000, env } = {}) {
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
     let child;
     try {
-      child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+      child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...(env ? { env } : {}) });
     } catch (err) {
       resolve({ code: null, stdout, stderr, error: err });
       return;
     }
     const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
-    child.stdout.on('data', (d) => { stdout += d; });
-    child.stderr.on('data', (d) => { stderr += d; });
+    child.stdout.on('data', (d) => { if (stdout.length < 1_000_000) stdout += d; });
+    child.stderr.on('data', (d) => { if (stderr.length < 1_000_000) stderr += d; });
     child.on('error', (err) => {
       clearTimeout(timer);
       resolve({ code: null, stdout, stderr, error: err });

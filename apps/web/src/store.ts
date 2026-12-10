@@ -19,7 +19,8 @@ export interface HistoryEntry {
 }
 export interface Job {
   id: string; kind: string; target: string; userId?: string | null;
-  status: "queued" | "claimed" | "done" | "failed";
+  status: "queued" | "claimed" | "running" | "done" | "failed";
+  stage?: string | null;
   result: unknown; createdAt: string; claimedAt: string | null; finishedAt: string | null;
 }
 export interface Store {
@@ -30,6 +31,7 @@ export interface Store {
   createJob(j: Job): Promise<void>;
   claimJob(now: string, ownerUserId?: string | null): Promise<Job | null>;
   finishJob(id: string, ok: boolean, result: unknown, now: string, ownerUserId?: string | null): Promise<boolean>;
+  progressJob(id: string, stage: string, ownerUserId?: string | null): Promise<boolean>;
   getJob(id: string): Promise<Job | null>;
   /** Cron cleanup: delete reports past expiry + jobs older than 72h. */
   cleanupExpired(nowIso: string): Promise<{ history: number; jobs: number }>;
@@ -66,9 +68,16 @@ class MemoryStore implements Store {
   async finishJob(id: string, ok: boolean, result: unknown, now: string,
     ownerUserId?: string | null) {
     const job = this.jobs.get(id);
-    if (!job || job.status !== "claimed") return false;
+    if (!job || (job.status !== "claimed" && job.status !== "running")) return false;
     if (job.userId && job.userId !== ownerUserId) return false;
     job.status = ok ? "done" : "failed"; job.result = result; job.finishedAt = now;
+    return true;
+  }
+  async progressJob(id: string, stage: string, ownerUserId?: string | null) {
+    const job = this.jobs.get(id);
+    if (!job || (job.status !== "claimed" && job.status !== "running")) return false;
+    if (job.userId && job.userId !== ownerUserId) return false;
+    job.status = "running"; job.stage = stage;
     return true;
   }
   async getJob(id: string) { return this.jobs.get(id) ?? null; }
@@ -175,11 +184,20 @@ class D1Store implements Store {
   async finishJob(id: string, ok: boolean, result: unknown, now: string,
     ownerUserId?: string | null) {
     const job = await this.getJob(id);
-    if (!job || job.status !== "claimed") return false;
+    if (!job || (job.status !== "claimed" && job.status !== "running")) return false;
     if (job.userId && job.userId !== ownerUserId) return false;
     await this.db.prepare(
-      "UPDATE agent_jobs SET status=?, result_json=?, finished_at=? WHERE id=? AND status='claimed'",
+      "UPDATE agent_jobs SET status=?, result_json=?, finished_at=? WHERE id=? AND status IN ('claimed','running')",
     ).bind(ok ? "done" : "failed", JSON.stringify(result ?? null), now, id).run();
+    return true;
+  }
+  async progressJob(id: string, _stage: string, ownerUserId?: string | null) {
+    const job = await this.getJob(id);
+    if (!job || (job.status !== "claimed" && job.status !== "running")) return false;
+    if (job.userId && job.userId !== ownerUserId) return false;
+    await this.db.prepare(
+      "UPDATE agent_jobs SET status='running' WHERE id=? AND status IN ('claimed','running')",
+    ).bind(id).run();
     return true;
   }
   async getJob(id: string) {

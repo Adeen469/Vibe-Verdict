@@ -28,6 +28,9 @@ export function buildPackage(outDir = join(root, 'dist', 'vibe-agent')) {
     'Requirements: Node.js >= 18, Docker (for complete sandbox testing).', '',
     '- Linux: `./vibe-agent.sh doctor`',
     '- Windows: `vibe-agent.cmd doctor`', '',
+    'Pair with the code from the website, then run `vibe-agent.cmd start`',
+    '(Windows) or `./vibe-agent.sh start` (Linux) and leave that window open —',
+    'it waits for sandbox jobs from the website. Ctrl-C stops.', '',
     'Unsigned build: Windows SmartScreen may warn on first run.',
     'Verify files against SHA256SUMS before running.', '',
   ].join('\n'));

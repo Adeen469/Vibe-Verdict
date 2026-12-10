@@ -141,3 +141,38 @@ else if(!cfg.auth.emailPassword){for(const id of['#auth-login-btn','#auth-signup
 const b=$(id);if(b){b.disabled=true;b.title='Login coming soon.';}}
 authStatus('Login coming soon.');}
 }catch(e){}})();
+
+// --- Local agent sandbox job: create, poll status, show result ---
+$('#sandbox-form')?.addEventListener('submit',async ev=>{ev.preventDefault();
+const status=$('#sandbox-status'),out=$('#sandbox-report'),btn=$('#sandbox-run');
+out.replaceChildren();btn.disabled=true;
+const turnstileToken=vvConsumeTurnstileToken();
+try{if(window.__vvConfig&&window.__vvConfig.turnstileSiteKey&&!turnstileToken)
+throw new Error('Complete the verification check in the audit form above, then start again.');
+if(window.__vvConfig&&(window.__vvConfig.auth.google||window.__vvConfig.auth.github||window.__vvConfig.auth.emailPassword)&&!window.__vvUser)
+throw new Error('Log in first, pair your agent, then start the sandbox audit.');
+status.textContent='Creating job… make sure vibe-agent.cmd start is running and that window is open.';
+const r=await fetch('/api/jobs',{method:'POST',headers:{'content-type':'application/json'},
+body:JSON.stringify({kind:'repo',target:$('#sandbox-target').value.trim(),...(turnstileToken?{turnstileToken}:{})})});
+const d=await r.json().catch(()=>({}));
+if(!r.ok)throw new Error(d.reason||d.error||'Could not create job');
+const labels={queued:'Queued — waiting for your agent. Is vibe-agent.cmd start running?',
+claimed:'Claimed by your agent…',running:'Running in Docker sandbox on your machine…',
+done:'Done',failed:'Finished with a problem (see below)'};
+for(let i=0;i<360;i++){
+const jr=await fetch('/api/jobs/'+d.id);const job=await jr.json().catch(()=>({}));
+if(!jr.ok)throw new Error(job.error||'Job status unavailable');
+status.textContent=(labels[job.status]||job.status)+(job.stage?' ('+job.stage+')':'')+' — '+job.target;
+if(job.status==='done'||job.status==='failed'){
+const res=job.result||{};const card=el('section',null,'card');
+card.append(el('h3','Sandbox result — '+job.target));
+if(res.summary)card.append(el('p',res.summary));
+for(const f of (res.findings||[])){const div=el('div',null,'finding');
+div.append(el('span',String(f.severity||'untested').toUpperCase(),'badge sev-'+f.severity),el('h3',f.title));
+div.append(el('p',(f.category||'')+' — '+(f.evidence||''),'muted'));
+if(f.fix)div.append(el('p','Fix: '+f.fix));card.append(div);}
+out.append(card);break;}
+if(i===359)status.textContent='Still '+(labels[job.status]||job.status)+' — check the agent CMD window; job stays queued for your agent.';
+await new Promise(r2=>setTimeout(r2,5000));}
+}catch(e){status.textContent='Error: '+e.message;}
+finally{vvResetTurnstile();btn.disabled=false;}});

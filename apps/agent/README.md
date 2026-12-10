@@ -27,3 +27,5 @@ node src/cli.mjs run <repo-path> [--port N] [--timeout SECONDS] [--check]
 Tests: `npm test` (node:test, no Docker required).
 
 Packaging: `npm run package` -> `dist/vibe-agent/` (Win/Linux launchers + SHA256SUMS, unsigned, Node>=18). `vibe-agent test <sandbox-url> [--lighthouse]` runs browser/Lighthouse checks.
+
+After pairing, run `vibe-agent.cmd start` (Windows) / `./vibe-agent.sh start` (Linux) and leave the window open — it polls for sandbox jobs; pairing alone does not start anything. Ctrl-C stops.

@@ -1,4 +1,4 @@
-import { auditRepo } from "./repo-audit";
+import { auditRepo, parseRepo } from "./repo-audit";
 import { auditUrl } from "./url-audit";
 import { checkRateLimit } from "./rate-limit";
 import { enqueueAuditJob, handleQueueBatch } from "./audit-queue";
@@ -60,6 +60,30 @@ export function parseAuditRequest(body: unknown):
     throw new Error("turnstileToken must be a string up to 4096 chars");
   return { kind, target: target.trim(),
            ...(turnstileToken ? { turnstileToken } : {}) };
+}
+
+const SECRET_RE = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})/g;
+const cleanStr = (v: unknown, max: number) =>
+  typeof v === "string" ? v.replace(SECRET_RE, "[redacted]").slice(0, max) : "";
+/** Validate + cap + redact an agent job result before storing/showing it. */
+export function sanitizeJobResult(body: Record<string, unknown>) {
+  if (typeof body.ok !== "boolean" || typeof body.result !== "object" ||
+      body.result === null || Array.isArray(body.result))
+    throw new Error("Body must be {ok: boolean, result: object}");
+  const r = body.result as Record<string, unknown>;
+  const findings = Array.isArray(r.findings) ? r.findings.slice(0, 100).map((f) => {
+    const o = (typeof f === "object" && f !== null ? f : {}) as Record<string, unknown>;
+    return { category: cleanStr(o.category, 60) || "Sandbox",
+      severity: ["critical","high","medium","low","pass","untested"].includes(String(o.severity))
+        ? String(o.severity) : "untested",
+      title: cleanStr(o.title, 200) || "Check",
+      evidence: cleanStr(o.evidence, 1000), fix: cleanStr(o.fix, 500) };
+  }) : [];
+  return { ok: body.ok, result: {
+    status: ["done","blocked","failed"].includes(String(r.status)) ? String(r.status) : (body.ok ? "done" : "failed"),
+    ...(cleanStr(r.stack, 60) ? { stack: cleanStr(r.stack, 60) } : {}),
+    summary: cleanStr(r.summary, 2000) || (body.ok ? "Sandbox audit done." : "Sandbox audit did not complete."),
+    findings } };
 }
 
 export default {
@@ -356,18 +380,32 @@ export default {
       const ip = req.headers.get("cf-connecting-ip") ?? "local";
       if (!(await checkRateLimit(env, ip)).ok) return json({ error: "Rate limit exceeded" }, 429);
       const jobUser = await currentUser(env, req);
-      if (authConfig(env).required && !jobUser)
-        return json({ error: "Login required", reason: authConfig(env).reason }, 401);
+      const a = authConfig(env);
+      // Sandbox jobs are owner-bound to the paired agent: login required
+      // whenever login is enabled (production), Turnstile like audits.
+      if ((a.required || a.google || a.github || a.emailPassword) && !jobUser)
+        return json({ error: "Login required",
+          reason: "Log in first, pair your agent, then start the sandbox audit." }, 401);
       try {
         const parsed = parseAuditRequest(await readJson(4096));
-        const job = { id: newId(), kind: parsed.kind, target: parsed.target,
+        if (parsed.kind !== "repo")
+          return json({ error: "Sandbox audit needs a GitHub repo (owner/repo)" }, 400);
+        const { owner, repo } = parseRepo(parsed.target);
+        const ts = await verifyTurnstile(env, parsed.turnstileToken, ip);
+        if (!ts.ok) return json({ error: ts.reason ?? "Turnstile verification failed",
+            ...(ts.code ? { code: ts.code } : {}) }, 403);
+        const job = { id: newId(), kind: "repo", target: `${owner}/${repo}`,
           userId: jobUser?.id ?? null,
           status: "queued" as const, result: null, createdAt: new Date().toISOString(),
           claimedAt: null, finishedAt: null };
         await store.createJob(job);
         const dispatch = await enqueueAuditJob(env, job);
-        return json({ id: job.id, status: job.status, dispatch }, 202);
-      } catch (e) { return json({ error: e instanceof Error ? e.message : "Invalid request" }, 400); }
+        return json({ id: job.id, status: job.status, target: job.target, dispatch }, 202);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "Invalid request";
+        const client = /^(Only |kind must|target must|turnstileToken|Enter a|Body must|Request body)/.test(msg);
+        return json({ error: client ? msg : "Could not create job" }, client ? 400 : 502);
+      }
     }
     if (url.pathname === "/api/agent/jobs/claim" && req.method === "POST") {
       const owner = await agentOwner();
@@ -376,17 +414,29 @@ export default {
       return job ? json({ job: { id: job.id, kind: job.kind, target: job.target } })
                  : json({ job: null });
     }
+    const progressMatch = url.pathname.match(/^\/api\/agent\/jobs\/([0-9a-f-]{36})\/progress$/);
+    if (progressMatch && req.method === "POST") {
+      const owner = await agentOwner();
+      if (owner === undefined) return json({ error: "Unauthorized" }, 401);
+      try {
+        const body = await readJson(1024);
+        const stage = ["cloning", "sandbox", "testing"].includes(String(body.stage))
+          ? String(body.stage) : null;
+        if (!stage) return json({ error: "Invalid stage" }, 400);
+        const ok = await store.progressJob(progressMatch[1], stage, owner);
+        return ok ? json({ ok: true, status: "running", stage })
+                  : json({ error: "Job not in claimed state" }, 409);
+      } catch { return json({ error: "Invalid request" }, 400); }
+    }
     const resultMatch = url.pathname.match(/^\/api\/agent\/jobs\/([0-9a-f-]{36})\/result$/);
     if (resultMatch && req.method === "POST") {
       const owner = await agentOwner();
       if (owner === undefined) return json({ error: "Unauthorized" }, 401);
       try {
-        const body = await readJson(262_144);
-        if (typeof body.ok !== "boolean" || !("result" in body))
-          return json({ error: "Body must be {ok: boolean, result}" }, 400);
-        const done = await store.finishJob(resultMatch[1], body.ok, body.result, new Date().toISOString(), owner);
+        const { ok, result } = sanitizeJobResult(await readJson(262_144));
+        const done = await store.finishJob(resultMatch[1], ok, result, new Date().toISOString(), owner);
         return done ? json({ ok: true }) : json({ error: "Job not in claimed state" }, 409);
-      } catch (e) { return json({ error: e instanceof Error ? e.message : "Invalid request" }, 400); }
+      } catch { return json({ error: "Invalid result" }, 400); }
     }
     const jobMatch = url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})$/);
     if (jobMatch && req.method === "GET") {
@@ -394,7 +444,8 @@ export default {
       const user = await currentUser(env, req);
       if (!job || (job.userId && job.userId !== user?.id))
         return json({ error: "Not found" }, 404);
-      return json(job);
+      const { userId: _u, ...pub } = job;
+      return json(pub);
     }
     const artifactMatch = url.pathname.match(
       /^\/api\/artifacts\/([0-9a-f-]{36})\/(screenshot\.png|screenshot\.jpg|report\.pdf)$/);
