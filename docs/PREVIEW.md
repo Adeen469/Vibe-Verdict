@@ -19,3 +19,9 @@ no secrets are shared in chat.
 
 Production deployment is Phase 5; auth/registration is Phase 6.
 Until then the Access gate stays on.
+
+## Secrets / bindings Bilal adds in Cloudflare (names only, never in chat/git)
+- Secret `GITHUB_PAT` (preview env): fine-grained PAT, public-repo read only.
+- D1 binding `DB` (database `vibe-verdict-db`): create + paste database_id
+  in wrangler.toml, apply `apps/web/migrations/0001_init.sql`.
+  Without it, history/jobs use the in-memory fallback.

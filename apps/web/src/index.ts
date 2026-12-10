@@ -3,6 +3,7 @@ import { auditUrl } from "./url-audit";
 import { allowRequest } from "./rate-limit";
 import { claimPairingCode, issuePairingCode, verifyAgentToken } from "./agent-pairing";
 import type { Env } from "./types";
+import { RETENTION_MS, getStore, newId } from "./store";
 
 const SECURITY_HEADERS: Record<string, string> = {
   "content-security-policy":
@@ -66,7 +67,15 @@ export default {
         const report = parsed.kind === "url"
           ? await auditUrl(parsed.target)
           : await auditRepo(parsed.target, env);
-        return json(report);
+        const now = new Date();
+        const historyId = newId();
+        await getStore(env).saveHistory({
+          id: historyId, kind: parsed.kind, target: parsed.target,
+          score: report.score, verdict: report.verdict, report,
+          createdAt: now.toISOString(),
+          expiresAt: new Date(now.getTime() + RETENTION_MS).toISOString(),
+        }).catch(() => {}); // history failure must not fail the audit
+        return json({ ...report, historyId });
       } catch (e) {
         const msg = e instanceof Error ? e.message : "Audit failed";
         const clientError = /^(Invalid URL|Only |URLs with|That host|Private\/|Numeric|A public|Enter a|Repo not found|Too many)/.test(msg);
@@ -93,6 +102,62 @@ export default {
       const auth = req.headers.get("authorization") ?? "";
       const ok = await verifyAgentToken(auth.startsWith("Bearer ") ? auth.slice(7) : null);
       return ok ? json({ ok: true, agent: true }) : json({ error: "Unauthorized" }, 401);
+    }
+
+    const store = getStore(env);
+    const agentAuthed = async () => {
+      const auth = req.headers.get("authorization") ?? "";
+      return verifyAgentToken(auth.startsWith("Bearer ") ? auth.slice(7) : null);
+    };
+    const readJson = async (max: number) => {
+      const buf = await req.arrayBuffer();
+      if (buf.byteLength > max) throw new Error("Request body too large");
+      return JSON.parse(new TextDecoder().decode(buf)) as Record<string, unknown>;
+    };
+    if (url.pathname === "/api/jobs" && req.method === "POST") {
+      const ip = req.headers.get("cf-connecting-ip") ?? "local";
+      if (!allowRequest(ip).ok) return json({ error: "Rate limit exceeded" }, 429);
+      try {
+        const parsed = parseAuditRequest(await readJson(4096));
+        const job = { id: newId(), kind: parsed.kind, target: parsed.target,
+          status: "queued" as const, result: null, createdAt: new Date().toISOString(),
+          claimedAt: null, finishedAt: null };
+        await store.createJob(job);
+        return json({ id: job.id, status: job.status }, 202);
+      } catch (e) { return json({ error: e instanceof Error ? e.message : "Invalid request" }, 400); }
+    }
+    if (url.pathname === "/api/agent/jobs/claim" && req.method === "POST") {
+      if (!(await agentAuthed())) return json({ error: "Unauthorized" }, 401);
+      const job = await store.claimJob(new Date().toISOString());
+      return job ? json({ job: { id: job.id, kind: job.kind, target: job.target } })
+                 : json({ job: null });
+    }
+    const resultMatch = url.pathname.match(/^\/api\/agent\/jobs\/([0-9a-f-]{36})\/result$/);
+    if (resultMatch && req.method === "POST") {
+      if (!(await agentAuthed())) return json({ error: "Unauthorized" }, 401);
+      try {
+        const body = await readJson(262_144);
+        if (typeof body.ok !== "boolean" || !("result" in body))
+          return json({ error: "Body must be {ok: boolean, result}" }, 400);
+        const done = await store.finishJob(resultMatch[1], body.ok, body.result, new Date().toISOString());
+        return done ? json({ ok: true }) : json({ error: "Job not in claimed state" }, 409);
+      } catch (e) { return json({ error: e instanceof Error ? e.message : "Invalid request" }, 400); }
+    }
+    const jobMatch = url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})$/);
+    if (jobMatch && req.method === "GET") {
+      const job = await store.getJob(jobMatch[1]);
+      return job ? json(job) : json({ error: "Not found" }, 404);
+    }
+    if (url.pathname === "/api/history" && req.method === "GET")
+      return json({ items: await store.listHistory(50) });
+    const histMatch = url.pathname.match(/^\/api\/history\/([0-9a-f-]{36})$/);
+    if (histMatch && req.method === "GET") {
+      const entry = await store.getHistory(histMatch[1]);
+      return entry ? json(entry) : json({ error: "Not found" }, 404);
+    }
+    if (histMatch && req.method === "DELETE") {
+      return (await store.deleteHistory(histMatch[1]))
+        ? json({ ok: true }) : json({ error: "Not found" }, 404);
     }
     if (url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
     if (!env.ASSETS) return json({ error: "Assets binding missing" }, 500);

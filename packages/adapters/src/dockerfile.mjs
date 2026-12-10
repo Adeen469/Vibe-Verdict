@@ -1,3 +1,4 @@
+import { pythonDockerfile, pythonStartCommand } from './python.mjs';
 export const INTERNAL_PORT = 3000;
 const NODE_IMAGE = 'node:22-alpine';
 
@@ -70,6 +71,12 @@ export function startCommandFor(stack, pkg = {}, fileList = [], packageManager =
  */
 export function planFor(detection, pkg = {}, fileList = []) {
   const stack = detection?.stack ?? 'unknown';
+  if (detection?.python) {
+    const startCommand = pythonStartCommand(detection.python, INTERNAL_PORT);
+    return { stack, internalPort: INTERNAL_PORT, startCommand, buildCommand: null,
+      dockerfile: pythonDockerfile(detection.python, INTERNAL_PORT),
+      services: detection.services ?? [] };
+  }
   const packageManager = detection?.packageManager ?? 'npm';
   const hasLockfile = Boolean(detection?.hasLockfile);
   const startCommand = startCommandFor(stack, pkg, fileList, packageManager);

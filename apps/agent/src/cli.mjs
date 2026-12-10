@@ -2,6 +2,8 @@
 import { runDoctor } from './doctor.mjs';
 import { pairAgent } from './pair.mjs';
 import { runSandbox } from './run.mjs';
+import { execCapture } from './docker.mjs';
+import { runBrowserChecks, runLighthouse } from '../../../packages/test-runners/src/browser.mjs';
 
 const HELP = `vibe-agent — Vibe Verdict local agent (Phase 2 MVP)
 
@@ -17,6 +19,10 @@ Usage:
       256 PIDs, read-only rootfs, 127.0.0.1 only), wait for it to answer
       HTTP, then hold until Ctrl-C. --check cleans up right after the
       health check. Without Docker this exits nonzero: partial audit only.
+  vibe-agent test <sandbox-url> [--lighthouse]
+      Browser checks (Playwright if installed) and optional Lighthouse
+      against a LOCAL sandbox URL only (127.0.0.1/localhost/private).
+      Missing tools report Untested + reason, never a fake pass.
   vibe-agent --help
 `;
 
@@ -28,8 +34,8 @@ function parseFlags(args, allowed) {
     if (arg.startsWith('--')) {
       const name = arg.slice(2);
       if (!allowed.includes(name)) throw new Error(`unknown flag: --${name}`);
-      if (name === 'check') {
-        flags.check = true;
+      if (name === 'check' || name === 'lighthouse') {
+        flags[name] = true;
       } else {
         if (i + 1 >= args.length) throw new Error(`--${name} needs a value`);
         flags[name] = args[i + 1];
@@ -74,6 +80,22 @@ export async function main(argv = process.argv.slice(2)) {
         healthTimeoutMs: flags.timeout === undefined ? 60_000 : Number(flags.timeout) * 1000,
         checkOnly: Boolean(flags.check),
       });
+      return 0;
+    }
+    if (command === 'test') {
+      const { positional, flags } = parseFlags(rest, ['lighthouse']);
+      if (positional.length !== 1) {
+        console.error('Usage: vibe-agent test <sandbox-url> [--lighthouse]');
+        return 2;
+      }
+      let playwright = null;
+      try { playwright = await import('playwright'); } catch { /* untested */ }
+      const browser = await runBrowserChecks(positional[0], { playwright });
+      console.log(JSON.stringify(browser, null, 2));
+      if (flags.lighthouse) {
+        const lh = await runLighthouse(positional[0], { exec: execCapture });
+        console.log(JSON.stringify(lh, null, 2));
+      }
       return 0;
     }
     console.error(`unknown command: ${command}\n\n${HELP}`);

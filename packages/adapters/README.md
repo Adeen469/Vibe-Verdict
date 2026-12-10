@@ -16,3 +16,5 @@ Stack detection + sandbox Dockerfile/start-command generation for `node`,
   `.npmrc`, `.git`, `node_modules` from the image.
 
 Tests: `npm test` (node:test).
+
+Phase 4: Python Flask/Django/FastAPI detection+Dockerfile (`src/python.mjs`), Postgres/MySQL/Mongo/Redis sandbox services (`src/services.mjs`, internal network, dummy sandbox-only creds).

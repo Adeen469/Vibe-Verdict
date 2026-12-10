@@ -8,7 +8,8 @@
   "name": "@vibe-verdict/agent",
   "private": true,
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "package": "node scripts/package.mjs"
   },
   "type": "module",
   "version": "0.1.0"

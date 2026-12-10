@@ -89,7 +89,7 @@ export async function runSandbox({
   if (!plan.dockerfile) {
     throw new Error(
       `unsupported stack (${detection.reasons.join('; ')}). ` +
-        'Phase 2 supports Node, React+Vite, Next.js and Express repos with a package.json.',
+        'Supported: Node, React+Vite, Next.js, Express, Flask, Django, FastAPI.',
     );
   }
   log(`Detected stack: ${plan.stack} (${detection.reasons.join('; ')})`);

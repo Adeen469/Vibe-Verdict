@@ -1,6 +1,6 @@
 # Vibe Verdict — Project Context
 
-Last updated: 2026-12-10 (night build session)
+Last updated: 2026-12-10 (remaining-work session)
 
 ## Kya banana hai (plan / decisions)
 
@@ -55,9 +55,21 @@ Last updated: 2026-12-10 (night build session)
 
 ## Kya banana baki hai (remaining + blockers)
 
-- Phase 2 baki: agent binaries packaging (Win/Linux), real Docker
-  verification, Lighthouse/browser tests, job queue claim/result.
-- Phase 4 baki: Python/DB adapters, dashboard history (D1).
+- Phase 2/4/5-prep done 2026-12-10 (92/92 tests): agent packaging
+  script (Win .cmd + Linux .sh launchers, SHA256SUMS, unsigned, Node>=18),
+  job queue claim/result API (agent-token auth), Lighthouse + Playwright
+  browser runner (sandbox-only, Untested+reason when tools missing,
+  `vibe-agent test <url> [--lighthouse]`), Python Flask/Django/FastAPI
+  adapters, Postgres/MySQL/Mongo/Redis sandbox service definitions
+  (internal network, dummy creds), D1 schema+migration + history API
+  (72h expiry, delete; in-memory fallback without DB binding),
+  GitHub Actions fallback template (templates/github-actions/, user ke
+  2000 free min/month), production wrangler env config (prep only,
+  NOT deployed). Real Docker verification still pending: is VM me
+  Docker nahi hai (`docker: not found`), Bilal ki machine par verify hoga.
+- Baki: real Docker run verification, agent release publish (template
+  VIBE_AGENT_URL), D1 create+migrate (Bilal), production deploy (Phase 5,
+  Bilal ke kehne par), pairing codes D1 wiring.
 - Phase 6 (Bilal ke explicit kehne par hi): Google/GitHub auth, private
   repos, dedicated Gmail + App Password email reports, Turnstile/Sentry.
 - Audit findings fixed 2026-12-10: CI workflow

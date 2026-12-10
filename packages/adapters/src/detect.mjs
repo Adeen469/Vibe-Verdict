@@ -1,7 +1,9 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { detectPython } from './python.mjs';
+import { detectServices } from './services.mjs';
 
-export const STACKS = ['next', 'react-vite', 'express', 'node', 'unknown'];
+export const STACKS = ['next', 'react-vite', 'express', 'node', 'flask', 'django', 'fastapi', 'python', 'unknown'];
 
 function allDeps(pkg) {
   return {
@@ -43,27 +45,28 @@ export function detectFromPackageJson(pkg, fileList = []) {
     };
   }
   const deps = allDeps(pkg);
+  const services = detectServices(Object.keys(deps));
   const has = (name) => Object.hasOwn(deps, name);
   const reasons = [];
 
   if (has('next')) {
     reasons.push('dependency "next" present');
-    return { stack: 'next', confidence: 'high', reasons, packageManager, hasLockfile };
+    return { stack: 'next', confidence: 'high', reasons, packageManager, hasLockfile, services };
   }
   if (has('vite') && has('react')) {
     reasons.push('dependencies "vite" and "react" present');
-    return { stack: 'react-vite', confidence: 'high', reasons, packageManager, hasLockfile };
+    return { stack: 'react-vite', confidence: 'high', reasons, packageManager, hasLockfile, services };
   }
   if (has('vite') || files.some((f) => /^vite\.config\./.test(f))) {
     reasons.push('vite present without a react dependency; served with vite preview');
-    return { stack: 'react-vite', confidence: 'medium', reasons, packageManager, hasLockfile };
+    return { stack: 'react-vite', confidence: 'medium', reasons, packageManager, hasLockfile, services };
   }
   if (has('express')) {
     reasons.push('dependency "express" present');
-    return { stack: 'express', confidence: 'high', reasons, packageManager, hasLockfile };
+    return { stack: 'express', confidence: 'high', reasons, packageManager, hasLockfile, services };
   }
   reasons.push('package.json present, no known framework dependency');
-  return { stack: 'node', confidence: 'medium', reasons, packageManager, hasLockfile };
+  return { stack: 'node', confidence: 'medium', reasons, packageManager, hasLockfile, services };
 }
 
 /** Read a repo directory (top level only) and detect its stack. */
@@ -104,6 +107,15 @@ export function detectStackInDir(dir) {
         fileList,
       };
     }
+  }
+  if (!pkg) {
+    let depsText = '';
+    for (const f of ['requirements.txt', 'pyproject.toml', 'Pipfile']) {
+      try { depsText += readFileSync(join(dir, f), 'utf8') + '\n'; } catch { /* absent */ }
+    }
+    const py = detectPython(fileList, depsText);
+    if (py) return { stack: py.stack, confidence: py.confidence, reasons: py.reasons,
+      packageManager: 'pip', hasLockfile: false, services: detectServices(py.deps), python: py, pkg: null, fileList };
   }
   return { ...detectFromPackageJson(pkg, fileList), pkg, fileList };
 }

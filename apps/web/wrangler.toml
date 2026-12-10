@@ -20,3 +20,24 @@ preview_urls = false
 #   wrangler secret put GITHUB_PAT --env preview
 # Fine-grained PAT, public-repo read only. Without it the unauthenticated
 # GitHub REST limit applies; with it, 5000 req/hr.
+
+# Phase 5 production environment — CONFIG PREP ONLY, not deployed yet.
+# Before first production deploy: create D1 (wrangler d1 create vibe-verdict-db),
+# paste its database_id below, apply migrations, set secrets, then deploy.
+[env.production]
+name = "vibe-verdict"
+workers_dev = true
+preview_urls = false
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "vibe-verdict-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Preview D1 (optional; without it history/jobs use in-memory fallback):
+# [[env.preview.d1_databases]]
+# binding = "DB"
+# database_name = "vibe-verdict-db"
+# database_id = "REPLACE_WITH_D1_DATABASE_ID"
+# migrations_dir = "migrations"

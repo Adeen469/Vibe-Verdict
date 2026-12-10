@@ -38,3 +38,5 @@ isolation is the sandbox network around the runner.
 ```sh
 npm test   # node --test
 ```
+
+Browser/Lighthouse runner (`src/browser.mjs`): sandbox-only, injected Playwright/exec, Untested+reason when unavailable.

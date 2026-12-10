@@ -20,3 +20,4 @@ export {
   runLoadTest,
 } from "./load-stress.mjs";
 export { DISASTER_CHECKS, runDisasterChecks } from "./disaster.mjs";
+export { MAX_SCREENSHOTS, lighthouseArgs, parseLighthouse, runBrowserChecks, runLighthouse } from "./browser.mjs";

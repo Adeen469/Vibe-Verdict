@@ -1,0 +1,33 @@
+# Vibe Verdict — GitHub Actions fallback audit (Phase 5 prep template).
+# Copy this file into YOUR repo as .github/workflows/vibe-verdict-audit.yml
+# It runs on YOUR GitHub Actions minutes (free tier: 2000 min/month).
+# TODO before use: set VIBE_AGENT_URL to the published agent release archive.
+name: Vibe Verdict audit
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vibe-verdict-audit
+  cancel-in-progress: true
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download vibe-agent
+        env:
+          VIBE_AGENT_URL: "" # TODO: published release archive URL
+        run: |
+          if [ -z "$VIBE_AGENT_URL" ]; then
+            echo "VIBE_AGENT_URL not set — agent release not published yet." >&2
+            exit 1
+          fi
+          curl -fsSL "$VIBE_AGENT_URL" -o /tmp/vibe-agent.tar.gz
+          mkdir -p /tmp/vibe-agent && tar -xzf /tmp/vibe-agent.tar.gz -C /tmp/vibe-agent
+      - name: Sandbox audit (Docker, capped)
+        run: /tmp/vibe-agent/vibe-agent.sh run . --check

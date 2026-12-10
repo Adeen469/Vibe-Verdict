@@ -20,5 +20,6 @@ export interface AuditReport {
 }
 export interface Env {
   GITHUB_PAT?: string;
+  DB?: import("./store").D1Like;
   ASSETS?: { fetch: (req: Request) => Promise<Response> };
 }

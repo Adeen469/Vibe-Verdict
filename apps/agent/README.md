@@ -25,3 +25,5 @@ node src/cli.mjs run <repo-path> [--port N] [--timeout SECONDS] [--check]
   exits nonzero.
 
 Tests: `npm test` (node:test, no Docker required).
+
+Packaging: `npm run package` -> `dist/vibe-agent/` (Win/Linux launchers + SHA256SUMS, unsigned, Node>=18). `vibe-agent test <sandbox-url> [--lighthouse]` runs browser/Lighthouse checks.
