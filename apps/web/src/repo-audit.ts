@@ -122,12 +122,12 @@ export async function auditRepo(raw: string, env: Env): Promise<AuditReport> {
     }
   }
   if (!secretHits) add("Security", "pass", "No secret patterns found in scanned files", `${toScan.length} files scanned`, "");
-  add("Functional", "untested", "Runtime/functional tests not run in Phase 1", "Needs the local-agent sandbox (Phase 2)", "");
+  add("Functional", "untested", "Runtime/functional tests not run in this static audit", "Local-agent sandbox exists (Phase 2 scaffold) but a real Docker run is not yet verified, so runtime behaviour is untested — no fake pass", "Run the local agent against a Docker sandbox once Docker verification is complete.");
 
   const { categories, score, verdict } = scoreCategories(findings, WEIGHTS);
   return {
     kind: "repo", target: `${owner}/${repo}`, phase: 1,
-    scopeNote: "Phase 1 static audit via GitHub REST API only. The project was not run — sandbox/browser/load tests arrive with the local agent (Phase 2–3).",
+    scopeNote: "Static audit via GitHub REST API only. The project was not run — the local-agent sandbox exists as a Phase 2 scaffold, but a real Docker run is not yet verified, so runtime/browser/load results are untested.",
     score, verdict, categories, findings, limits,
     generatedAt: new Date().toISOString(),
   };

@@ -10,6 +10,7 @@
     "packages/report"
   ],
   "scripts": {
+    "lint": "node --check apps/web/public/app.js && node --check apps/web/public/theme.js",
     "test": "npm -w @vibe-verdict/web test",
     "build": "npm -w @vibe-verdict/web run build",
     "typecheck": "npm -w @vibe-verdict/web run typecheck",

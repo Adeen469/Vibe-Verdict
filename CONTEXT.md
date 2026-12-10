@@ -40,28 +40,30 @@ Last updated: 2026-12-10 (night build session)
   redirects, repo name validation + path encoding, rate-limit eviction
   fix, strict content-type + byte-capped body. 39/39 tests.
 
-- 2026-12-10 Phase 2 agent MVP (local, push approval pending):
+- 2026-12-10 Phase 2 agent MVP:
   `apps/agent` CLI (pair/doctor/run), Docker sandbox runner with caps
   (2 CPU/4GB, cap-drop ALL, read-only, 127.0.0.1 only, cleanup),
   adapters for Node/React-Vite/Next/Express, pairing API in Worker
   (6-digit/10min, hashed token; in-memory scaffold, D1 Phase 5).
   Real Docker run unverified (VM pe Docker nahi).
-- 2026-12-10 Phase 3 runners (local): endpoint security, load/stress
+- 2026-12-10 Phase 3 runners: endpoint security, load/stress
   (hard caps 100/200 VU, 5min, sandbox-only target guard, same-cores
   caveat), disaster checks via hooks (untested+reason, no fake pass).
-- 2026-12-10 Phase 4 report (local): templated AI fix prompt,
+- 2026-12-10 Phase 4 report: templated AI fix prompt,
   re-test comparison, client-side PDF generator; web UI me Copy AI
   fix prompt + Download PDF + comparison wired. Total 78 tests pass.
 
 ## Kya banana baki hai (remaining + blockers)
 
-- Push: GitHub write approval timeout ho gaya tha (Bilal away) —
-  approval milte hi saara local kaam push hoga, preview auto-deploy.
 - Phase 2 baki: agent binaries packaging (Win/Linux), real Docker
   verification, Lighthouse/browser tests, job queue claim/result.
 - Phase 4 baki: Python/DB adapters, dashboard history (D1).
 - Phase 6 (Bilal ke explicit kehne par hi): Google/GitHub auth, private
   repos, dedicated Gmail + App Password email reports, Turnstile/Sentry.
+- Audit findings fixed 2026-12-10: CI workflow
+  (.github/workflows/ci.yml — lint/typecheck/tests/gitleaks on push+PR),
+  MIT LICENSE added, runtime/functional untested wording corrected
+  (agent sandbox scaffold exists, real Docker run unverified).
 - Blockers: teammates ke emails Cloudflare Access policy me add karna
   (Bilal dashboard), GITHUB_PAT secret
   optional (Bilal Wrangler prompt me), koi credential chat me nahi.
