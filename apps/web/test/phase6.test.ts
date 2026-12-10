@@ -37,14 +37,20 @@ describe("auth disabled state (no secrets)", () => {
   it("config/me/health report disabled + reason, no secret values", async () => {
     const cfg = await (await get("/api/config", {})).json() as
       { auth: { google: boolean; reason: string }; turnstileSiteKey: unknown;
-        email: { enabled: boolean }; agent: { releasePublished: boolean } };
+        email: { enabled: boolean }; agent: { releasePublished: boolean; downloadUrl: string; sha256: string } };
     expect(cfg.auth.google).toBe(false);
     expect(cfg.auth.reason).toBe("Login coming soon.");
     expect(cfg.auth.reason).not.toContain("APP_SECRET");
     expect(cfg.auth.reason).not.toContain("docs/");
     expect(cfg.turnstileSiteKey).toBeNull();
     expect(cfg.email.enabled).toBe(false);
-    expect(cfg.agent.releasePublished).toBe(false);
+    expect(cfg.agent.releasePublished).toBe(true);
+    expect(cfg.agent.downloadUrl).toBe("/downloads/vibe-agent.zip");
+    expect(cfg.agent.sha256).toMatch(/^[0-9a-f]{64}$/);
+    const dl = await get("/downloads/vibe-agent.zip", {});
+    expect(dl.headers.get("content-type")).toBe("application/zip");
+    const bytes = new Uint8Array(await dl.arrayBuffer());
+    expect(bytes[0]).toBe(0x50); expect(bytes[1]).toBe(0x4b); // PK zip magic
     const me = await (await get("/api/me", {})).json() as { user: unknown };
     expect(me.user).toBeNull();
     const login = await get("/api/auth/google", {});

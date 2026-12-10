@@ -17,6 +17,7 @@ import { sha256Hex } from "./crypto-util";
 import { emailConfig, reportEmailText, sendEmail } from "./email";
 import { captureError, parseDsn } from "./sentry";
 import { cleanTurnstileValue, turnstileEnabled, verifyTurnstile } from "./turnstile";
+import { AGENT_ZIP_BASE64, AGENT_ZIP_SHA256, AGENT_ZIP_SIZE } from "./agent-download";
 import type { Env } from "./types";
 import { RETENTION_MS, getStore, newId } from "./store";
 
@@ -64,6 +65,22 @@ export function parseAuditRequest(body: unknown):
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
+    if ((url.pathname === "/downloads/vibe-agent.zip" ||
+         url.pathname === "/downloads/vibe-agent.zip.sha256") &&
+        (req.method === "GET" || req.method === "HEAD")) {
+      const isZip = url.pathname.endsWith(".zip");
+      const body = isZip
+        ? Uint8Array.from(atob(AGENT_ZIP_BASE64), (c) => c.charCodeAt(0))
+        : `${AGENT_ZIP_SHA256}  vibe-agent.zip\n`;
+      return withHeaders(new Response(req.method === "HEAD" ? null : body, {
+        headers: {
+          "content-type": isZip ? "application/zip" : "text/plain; charset=utf-8",
+          "content-length": String(isZip ? AGENT_ZIP_SIZE : (body as string).length),
+          "content-disposition": `attachment; filename="${isZip ? "vibe-agent.zip" : "vibe-agent.zip.sha256"}"`,
+          "cache-control": "public, max-age=3600",
+        },
+      }));
+    }
     if (url.pathname === "/api/health")
       return json({ ok: true, service: "vibe-verdict",
         bindings: { db: !!env.DB, kv: !!env.RATE_LIMIT_KV,
@@ -84,9 +101,9 @@ export default {
             turnstileEnabled(env)
           ? cleanTurnstileValue(env.TURNSTILE_SITE_KEY) : null,
         email: emailConfig(env),
-        agent: { releasePublished: false,
-          reason: "Agent release archive is not published yet — run the agent " +
-            "from the GitHub repo (apps/agent) until a release is published.",
+        agent: { releasePublished: true,
+          downloadUrl: "/downloads/vibe-agent.zip",
+          sha256: AGENT_ZIP_SHA256, sizeBytes: AGENT_ZIP_SIZE,
           repoUrl: "https://github.com/Adeen469/Vibe-Verdict" },
       });
     }

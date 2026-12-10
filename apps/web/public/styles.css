@@ -16,6 +16,7 @@ a{color:inherit}main,footer{width:100%;margin:0;padding:20px 24px}
 .nav-toggle span{display:block;width:22px;height:2px;background:var(--fg);margin:5px 0;border-radius:2px}
 button,input{font:inherit}button{cursor:pointer;border:1px solid var(--border);background:var(--card);color:var(--fg);border-radius:10px;padding:10px 16px}
 button.primary{background:var(--fg);color:var(--bg);font-weight:700}
+.download-btn{display:inline-block;background:var(--fg);color:var(--bg);font-weight:700;border-radius:10px;padding:10px 16px;text-decoration:none}pre{overflow-x:auto;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px}
 :focus-visible{outline:3px solid var(--pass);outline-offset:2px}
 .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px;margin:16px 0}
 .tabs{display:flex;gap:8px;margin-bottom:12px}.tabs [aria-selected=true]{background:var(--fg);color:var(--bg)}

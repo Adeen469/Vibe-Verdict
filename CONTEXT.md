@@ -280,3 +280,14 @@ Last updated: 2026-12-10 (all-three auth session)
   (timeout-or-duplicate/invalid-input-secret/etc.) in audit/auth 403.
   Cookie banner now "Accept essential" + "Reject non-essential" only
   (both essential-only, 180 days); "Accept non-essential" removed.
+
+- Agent download live 2026-12-10 (Bilal: download link + CMD command):
+  landing Local agent section has Download agent button ->
+  /downloads/vibe-agent.zip (43,215 bytes, SHA-256
+  36dd19af3d218514fd7e8e6b3c9966b1c83036156de64074147740d62059dac2)
+  + Windows CMD curl/tar commands. Zip embedded base64 in
+  apps/web/src/agent-download.ts (connector push UTF-8-only, no binary),
+  Worker serves it; local copy apps/web/public/downloads/vibe-agent.zip
+  + .sha256. /api/config agent.releasePublished=true + downloadUrl/sha256.
+  Actions template VIBE_AGENT_URL = production download. Unsigned,
+  Node>=18, Docker compulsory, real Docker run still unverified.

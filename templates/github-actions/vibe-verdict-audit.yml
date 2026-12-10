@@ -1,10 +1,7 @@
 # Vibe Verdict — GitHub Actions fallback audit (Phase 5 prep template).
 # Copy this file into YOUR repo as .github/workflows/vibe-verdict-audit.yml
 # It runs on YOUR GitHub Actions minutes (free tier: 2000 min/month).
-# TODO before use: the agent release is NOT published yet (docs/AGENT-RELEASE.md).
-# After Bilal publishes it, set VIBE_AGENT_URL below to:
-# https://github.com/Adeen469/Vibe-Verdict/releases/download/agent-v0.1.0/vibe-agent.tar.gz
-# Until then this workflow fails loudly instead of downloading anything fake.
+# Agent download is served from the production website (docs/AGENT-RELEASE.md).
 name: Vibe Verdict audit
 on:
   workflow_dispatch:
@@ -24,13 +21,9 @@ jobs:
           node-version: 22
       - name: Download vibe-agent
         env:
-          VIBE_AGENT_URL: "" # TODO: fill after agent release is published (see header)
+          VIBE_AGENT_URL: "https://vibe-verdict.mr-adeen469.workers.dev/downloads/vibe-agent.zip"
         run: |
-          if [ -z "$VIBE_AGENT_URL" ]; then
-            echo "VIBE_AGENT_URL not set — agent release not published yet." >&2
-            exit 1
-          fi
-          curl -fsSL "$VIBE_AGENT_URL" -o /tmp/vibe-agent.tar.gz
-          mkdir -p /tmp/vibe-agent && tar -xzf /tmp/vibe-agent.tar.gz -C /tmp/vibe-agent
+          curl -fsSL "$VIBE_AGENT_URL" -o /tmp/vibe-agent.zip
+          mkdir -p /tmp/vibe-agent && unzip -q /tmp/vibe-agent.zip -d /tmp/vibe-agent && chmod +x /tmp/vibe-agent/vibe-agent/vibe-agent.sh
       - name: Sandbox audit (Docker, capped)
-        run: /tmp/vibe-agent/vibe-agent.sh run . --check
+        run: /tmp/vibe-agent/vibe-agent/vibe-agent.sh run . --check

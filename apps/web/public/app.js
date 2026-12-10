@@ -76,8 +76,6 @@ if(cfg.auth[prov]){const a=el('a',label,'nav-link');a.href='/api/auth/'+prov;are
 else{const b=el('button',label);b.type='button';b.disabled=true;b.title=cfg.auth.reason||'Login coming soon.';area.append(b);}}}}
 if(status)status.textContent=me.user?('Logged in as '+(me.user.email||me.user.name||'')+' — linked: '+((me.user.providers||[me.user.provider]).join(' + '))+((me.user.providers||[]).includes('github')?'. Private repos enabled.':'. Connect GitHub to audit private repos on this same account.'))
 :(cfg.auth.google||cfg.auth.github||cfg.auth.emailPassword?'Log in with email, Google, or GitHub — private repos need GitHub connected.':'Login coming soon.');
-const rel=$('#agent-release-status');
-if(rel)rel.textContent=cfg.agent.releasePublished?'Agent release is published.':cfg.agent.reason;
 if(cfg.turnstileSiteKey){const box=$('#turnstile-box');
 const sc=document.createElement('script');sc.src='https://challenges.cloudflare.com/turnstile/v0/api.js';sc.async=true;
 sc.onload=()=>{if(window.turnstile)vvTurnstileWidgetId=window.turnstile.render(box,{sitekey:cfg.turnstileSiteKey,
@@ -86,7 +84,7 @@ callback:t=>{window.__vvTurnstileToken=t;},
 'error-callback':()=>{window.__vvTurnstileToken=null;},
 'timeout-callback':()=>{window.__vvTurnstileToken=null;}});};
 document.head.append(sc);}
-}catch(e){const rel=$('#agent-release-status');if(rel)rel.textContent='Could not load agent status.';}})();
+}catch(e){}})();
 $('#pair-code-btn')?.addEventListener('click',async()=>{const out=$('#pair-code-out');out.textContent='Generating…';
 try{const r=await fetch('/api/agent/pair/code',{method:'POST'});const d=await r.json();
 out.textContent=r.ok?('Pairing code: '+d.code+' (expires '+new Date(d.expiresAt).toLocaleTimeString()+') — run: vibe-agent pair '+d.code+' --server '+location.origin)

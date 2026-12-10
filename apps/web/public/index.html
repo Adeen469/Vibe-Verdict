@@ -55,10 +55,13 @@ endpoint security, load/stress, disaster checks) runs in a Docker sandbox on
 <strong>your</strong> machine via the local agent — heavy tests cannot run on the
 free website tier. Docker is compulsory for complete testing; without Docker only
 a partial audit is possible and the report says so.</p>
-<p class="muted" id="agent-release-status">Checking agent release status…</p>
-<p>Until a release archive is published, run the agent from the source repo:
-<a href="https://github.com/Adeen469/Vibe-Verdict">github.com/Adeen469/Vibe-Verdict</a>
-(<code>apps/agent</code>, Node.js &gt;= 18 + Docker). There is no fake download button.</p>
+<p><a class="download-btn" href="/downloads/vibe-agent.zip" download>Download agent (Windows / Linux)</a></p>
+<p class="muted">Node.js &gt;= 18 + Docker compulsory for complete testing. Unsigned build — Windows may warn. A real Docker run is still being verified. SHA-256: <code>36dd19af3d218514fd7e8e6b3c9966b1c83036156de64074147740d62059dac2</code> (<a href="/downloads/vibe-agent.zip.sha256">checksum file</a>)</p>
+<p class="muted">Windows CMD se download:</p>
+<pre><code>curl -L -o vibe-agent.zip https://vibe-verdict.mr-adeen469.workers.dev/downloads/vibe-agent.zip
+tar -xf vibe-agent.zip
+cd vibe-agent
+vibe-agent.cmd doctor</code></pre>
 <h3>Pair your agent</h3>
 <p class="muted">Generate a one-time 6-digit code (valid 10 minutes), then run
 <code>vibe-agent pair &lt;code&gt; --server https://vibe-verdict.mr-adeen469.workers.dev</code>
