@@ -313,7 +313,13 @@ Last updated: 2026-12-10 (all-three auth session)
   repo input + Start complete sandbox audit (login + Turnstile), creates
   /api/jobs, polls queued/claimed/running/done/failed, shows findings.
   Server: repo-only normalized target, owner-bound claim/progress/result,
-  result sanitize/cap/redact. Agent zip rebuilt 51,447 bytes SHA-256
-  a60cc74067bda080b01c3641f1fd038600013c1e118a5aa37bea6118a334e53c.
+  result sanitize/cap/redact. Agent zip rebuilt 51,933 bytes SHA-256
+  c344cf3cc24c8eb593e4e1aab3599327c7e47713ecbbbfb6de2f92a8c28d5d8b.
   Real Docker run on Bilal's machine still unverified — he tests next:
   re-download zip, vibe-agent.cmd start (leave open), website sandbox audit.
+- Sandbox job test set: build/start/health, functional homepage smoke,
+  browser (Playwright if installed else Untested+reason), Lighthouse
+  performance/accessibility/SEO/best-practices (missing = Untested),
+  endpoint security, load (10 VU) + stress (50 VU) sandbox-only,
+  disaster/recovery (no hooks = Untested+reason), login (no test
+  account = Untested+reason). Website groups sandbox findings by category.

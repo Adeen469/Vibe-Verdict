@@ -99,10 +99,33 @@ export async function executeJob(job, {
         findings: [{ category: 'Performance', severity: 'untested',
           title: 'Lighthouse not run', evidence: `Untested: ${e.message}`, fix: '' }] }));
       findings.push(...lh.findings);
-      const load = await runLoadTest({ baseUrl: url, virtualUsers: 10, durationMs: 10_000 })
-        .catch((e) => ({ findings: [{ category: 'Performance', severity: 'untested',
-          title: 'Load test not run', evidence: `Untested: ${e.message}`, fix: '' }] }));
-      findings.push(...(load.findings ?? []));
+      // Functional smoke (works without Playwright): homepage answers.
+      try {
+        const home = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+        findings.push({ category: 'Functional',
+          severity: home.status >= 200 && home.status < 400 ? 'pass' : 'high',
+          title: `Homepage smoke test (HTTP ${home.status})`,
+          evidence: 'GET / on the sandbox app.', fix: home.status < 400 ? '' : 'Fix the server error / broken route.' });
+      } catch (e) {
+        findings.push({ category: 'Functional', severity: 'untested',
+          title: 'Homepage smoke test not run', evidence: `Untested: ${e.message}`, fix: '' });
+      }
+      findings.push({ category: 'Functional', severity: 'untested',
+        title: 'Login test not run',
+        evidence: 'Untested: no test account was provided for this sandbox run, so Google/email login flow was not exercised.',
+        fix: 'Provide a dedicated test account to enable login testing.' });
+      if (lh.scores) for (const [key, score] of Object.entries(lh.scores))
+        findings.push({ category: key === 'performance' ? 'Performance'
+          : key === 'accessibility' ? 'Accessibility' : key === 'seo' ? 'SEO' : 'Best Practices',
+          severity: score >= 90 ? 'pass' : score >= 50 ? 'medium' : 'high',
+          title: `Lighthouse ${key} ${score}/100`, evidence: `Lighthouse category score ${score}.`,
+          fix: score >= 90 ? '' : `Improve ${key} (see Lighthouse audits).` });
+      for (const [mode, vu] of [['load', 10], ['stress', 50]]) {
+        const r = await runLoadTest({ baseUrl: url, mode, virtualUsers: vu, durationMs: 10_000 })
+          .catch((e) => ({ findings: [{ category: 'Performance', severity: 'untested',
+            title: `${mode} test not run`, evidence: `Untested: ${e.message}`, fix: '' }] }));
+        findings.push(...(r.findings ?? []));
+      }
       const disaster = await runDisasterChecks({}).catch(() => ({ findings: [] }));
       findings.push(...disaster.findings);
       return findings;

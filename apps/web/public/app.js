@@ -167,10 +167,12 @@ if(job.status==='done'||job.status==='failed'){
 const res=job.result||{};const card=el('section',null,'card');
 card.append(el('h3','Sandbox result — '+job.target));
 if(res.summary)card.append(el('p',res.summary));
-for(const f of (res.findings||[])){const div=el('div',null,'finding');
+const byCat={};for(const f of (res.findings||[]))(byCat[f.category||'Sandbox']??=[]).push(f);
+for(const[cat,items]of Object.entries(byCat)){card.append(el('h3',cat+' ('+items.length+')'));
+for(const f of items){const div=el('div',null,'finding');
 div.append(el('span',String(f.severity||'untested').toUpperCase(),'badge sev-'+f.severity),el('h3',f.title));
 div.append(el('p',(f.category||'')+' — '+(f.evidence||''),'muted'));
-if(f.fix)div.append(el('p','Fix: '+f.fix));card.append(div);}
+if(f.fix)div.append(el('p','Fix: '+f.fix));card.append(div);}}
 out.append(card);break;}
 if(i===359)status.textContent='Still '+(labels[job.status]||job.status)+' — check the agent CMD window; job stays queued for your agent.';
 await new Promise(r2=>setTimeout(r2,5000));}
