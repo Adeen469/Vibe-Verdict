@@ -328,7 +328,7 @@ export default {
         ? json({ ok: true }) : json({ error: "Not found" }, 404);
     }
     if (url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
-    if (!env.ASSETS) return json({ error: "Assets binding missing" }, 500);
+    if (!env.ASSETS) return json({ error: "Service unavailable" }, 500);
     return withHeaders(await env.ASSETS.fetch(req));
   },
   /** Cloudflare Queues consumer (AUDIT_QUEUE). Only fires when the queue

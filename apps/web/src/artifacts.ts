@@ -25,7 +25,7 @@ export type ArtifactResult =
 
 const DISABLED: ArtifactResult = {
   ok: false, status: 503, error: "Artifact storage disabled",
-  reason: "REPORTS_BUCKET (R2) binding not configured; create the bucket and uncomment the wrangler.toml block",
+  reason: "Artifact storage is not available yet.",
 };
 
 export async function putArtifact(

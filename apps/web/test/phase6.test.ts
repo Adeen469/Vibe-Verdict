@@ -32,7 +32,9 @@ describe("auth disabled state (no secrets)", () => {
       { auth: { google: boolean; reason: string }; turnstileSiteKey: unknown;
         email: { enabled: boolean }; agent: { releasePublished: boolean } };
     expect(cfg.auth.google).toBe(false);
-    expect(cfg.auth.reason).toContain("APP_SECRET");
+    expect(cfg.auth.reason).toBe("Login coming soon.");
+    expect(cfg.auth.reason).not.toContain("APP_SECRET");
+    expect(cfg.auth.reason).not.toContain("docs/");
     expect(cfg.turnstileSiteKey).toBeNull();
     expect(cfg.email.enabled).toBe(false);
     expect(cfg.agent.releasePublished).toBe(false);
@@ -40,7 +42,7 @@ describe("auth disabled state (no secrets)", () => {
     expect(me.user).toBeNull();
     const login = await get("/api/auth/google", {});
     expect(login.status).toBe(503);
-    expect(((await login.json()) as { reason: string }).reason).toContain("not configured");
+    expect(((await login.json()) as { reason: string }).reason).toBe("Login coming soon.");
     expect(authConfig({}).required).toBe(false);
   });
   it("AUTH_REQUIRED gate: audit 401 without login; public audit unaffected when off", async () => {
@@ -220,7 +222,7 @@ describe("email", () => {
     expect((await sendEmail({}, "a@b.c", "s", "t")).ok).toBe(false);
     const res = await post("/api/report/email", {}, { historyId: "x" });
     expect(res.status).toBe(503);
-    expect(((await res.json()) as { reason: string }).reason).toContain("GMAIL_USER");
+    expect(((await res.json()) as { reason: string }).reason).toBe("Email reports coming soon.");
   });
   it("SMTP protocol over fake socket: STARTTLS + AUTH LOGIN + DATA", async () => {
     const sent: string[] = [];

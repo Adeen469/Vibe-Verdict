@@ -18,8 +18,8 @@ export function emailConfig(env: Env): { enabled: boolean; reason: string | null
   if (env.GMAIL_USER && env.GMAIL_APP_PASSWORD) return { enabled: true, reason: null };
   return {
     enabled: false,
-    reason: "Email reports are not configured yet (missing secrets: " +
-      "GMAIL_USER, GMAIL_APP_PASSWORD). See docs/SECRETS.md.",
+    // Public-facing reason only; secret names stay in docs/SECRETS.md.
+    reason: "Email reports coming soon.",
   };
 }
 

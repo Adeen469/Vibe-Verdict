@@ -49,7 +49,7 @@ describe("Queues dispatch (AUDIT_QUEUE)", () => {
   });
   it("fallback: no binding / send error -> direct with reason", async () => {
     const a = await enqueueAuditJob({}, job);
-    expect(a.queued).toBe(false); if (!a.queued) expect(a.reason).toContain("AUDIT_QUEUE");
+    expect(a.queued).toBe(false); if (!a.queued) expect(a.reason).toBe("Job waits for agent claim");
     const b = await enqueueAuditJob(
       { AUDIT_QUEUE: { send: async () => { throw new Error("down"); } } }, job);
     expect(b.queued).toBe(false);
@@ -136,7 +136,7 @@ describe("R2 artifacts (REPORTS_BUCKET)", () => {
   it("fallback: no binding -> 503 disabled with reason (API + unit)", async () => {
     const r = await putArtifact(undefined, id, "report.pdf", png, "application/pdf");
     expect(r.ok).toBe(false);
-    if (!r.ok) { expect(r.status).toBe(503); expect(r.reason).toContain("REPORTS_BUCKET"); }
+    if (!r.ok) { expect(r.status).toBe(503); expect(r.reason).toBe("Artifact storage is not available yet."); }
     const res = await worker.fetch(
       new Request(`http://x/api/artifacts/${id}/report.pdf`), {} as never);
     expect(res.status).toBe(503);

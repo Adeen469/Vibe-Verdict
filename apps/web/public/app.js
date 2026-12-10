@@ -61,8 +61,8 @@ out.onclick=async()=>{await fetch('/api/auth/logout',{method:'POST'});location.r
 area.append(out);}
 else{for(const[prov,label]of[['google','Login with Google'],['github','Login with GitHub']]){
 if(cfg.auth[prov]){const a=el('a',label,'nav-link');a.href='/api/auth/'+prov;area.append(a);}
-else{const b=el('button',label);b.type='button';b.disabled=true;b.title=cfg.auth.reason||'Login not configured yet';area.append(b);}}}}
-if(status)status.textContent=me.user?('Logged in as '+(me.user.email||me.user.name||'')+(cfg.auth.required?'':' (registration becomes compulsory once AUTH_REQUIRED is switched on)'))
+else{const b=el('button',label);b.type='button';b.disabled=true;b.title=cfg.auth.reason||'Login coming soon.';area.append(b);}}}}
+if(status)status.textContent=me.user?('Logged in as '+(me.user.email||me.user.name||''))
 :(cfg.auth.reason||'Login is enabled — private repos need GitHub login.');
 const rel=$('#agent-release-status');
 if(rel)rel.textContent=cfg.agent.releasePublished?'Agent release is published.':cfg.agent.reason;

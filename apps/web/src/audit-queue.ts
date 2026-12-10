@@ -19,7 +19,7 @@ export async function enqueueAuditJob(
 ): Promise<DispatchResult> {
   if (!env.AUDIT_QUEUE)
     return { queued: false, via: "direct",
-      reason: "AUDIT_QUEUE binding not configured; job waits in store for agent claim" };
+      reason: "Job waits for agent claim" };
   try {
     await env.AUDIT_QUEUE.send({
       type: "audit-job", jobId: job.id,

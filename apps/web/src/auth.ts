@@ -39,18 +39,13 @@ export interface AuthConfig {
 }
 export function authConfig(env: Env): AuthConfig {
   const required = env.AUTH_REQUIRED === "true";
-  const missing: string[] = [];
-  if (!env.APP_SECRET) missing.push("APP_SECRET");
   const google = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.APP_SECRET);
   const github = !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.APP_SECRET);
-  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET)
-    missing.push("GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET");
-  if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET)
-    missing.push("GITHUB_CLIENT_ID/GITHUB_CLIENT_SECRET");
   return {
     google, github, required,
-    reason: google && github ? null
-      : `Login is not configured yet (missing secrets: ${missing.join(", ")}). See docs/SECRETS.md.`,
+    // Public-facing reason only: never expose secret names or internal
+    // file paths to unauthenticated users (see docs/SECRETS.md internally).
+    reason: google && github ? null : "Login coming soon.",
   };
 }
 export const providerEnabled = (env: Env, p: Provider) => authConfig(env)[p];
@@ -64,9 +59,9 @@ export interface AuthStore {
 }
 export class AuthUnavailable extends Error {}
 
-const MIGRATION_REASON =
-  "Auth database tables are missing — apply apps/web/migrations/0002_auth.sql " +
-  "in the D1 console (docs/SECRETS.md), then retry.";
+// Internal detail (migration 0002 not applied) stays in docs/SECRETS.md;
+// the public reason must not leak internal paths.
+const MIGRATION_REASON = "Login coming soon.";
 
 class MemoryAuthStore implements AuthStore {
   users = new Map<string, User>(); // provider:providerId -> user
