@@ -2,7 +2,7 @@ import { checkRateLimit } from "./rate-limit";
 import { handleQueueBatch } from "./audit-queue";
 import { deleteArtifact, getArtifact, putArtifact } from "./artifacts";
 import type { QueueBatchLike } from "./bindings";
-import { agentTokenOwnerFor, claimPairingCodeFor, issuePairingCodeFor, verifyAgentTokenFor } from "./agent-pairing";
+import { agentTokenOwnerFor, claimPairingCodeFor, issuePairingCodeFor, revokeAgentTokenFor, verifyAgentTokenFor } from "./agent-pairing";
 import {
   AuthConflict, AuthUnavailable, LoginStageError, EmailNotVerified, GENERIC_AUTH_MESSAGE,
   InvalidCredentials, authConfig, buildAuthorizeUrl, clearSessionCookie,
@@ -410,8 +410,23 @@ export default {
     }
     if (url.pathname === "/api/agent/whoami") {
       const auth = req.headers.get("authorization") ?? "";
-      const ok = await verifyAgentTokenFor(env, auth.startsWith("Bearer ") ? auth.slice(7) : null);
-      return ok ? json({ ok: true, agent: true }) : json({ error: "Unauthorized" }, 401);
+      const token = auth.startsWith("Bearer ") ? auth.slice(7) : null;
+      const owner = await agentTokenOwnerFor(env, token);
+      if (owner === undefined) return json({ error: "Unauthorized" }, 401);
+      let user = null;
+      if (owner) {
+        try { const u = await getAuthStore(env).userById(owner); user = u ? publicUser(u) : null; } catch { user = null; }
+      }
+      return json({ ok: true, agent: true, ...(user ? { user } : {}) });
+    }
+    // Agent logout: revoke the Bearer agent token server-side (whoami, job
+    // claim and GitHub-token fetch all stop accepting it). The CLI also
+    // deletes its local copy. Already-invalid tokens get 401.
+    if (url.pathname === "/api/agent/logout" && req.method === "POST") {
+      const auth = req.headers.get("authorization") ?? "";
+      const token = auth.startsWith("Bearer ") ? auth.slice(7) : null;
+      const revoked = await revokeAgentTokenFor(env, token);
+      return revoked ? json({ ok: true }) : json({ error: "Unauthorized" }, 401);
     }
 
     const store = getStore(env);

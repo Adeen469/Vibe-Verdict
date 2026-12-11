@@ -157,9 +157,14 @@ test('logout deletes the local token; whoami reports status without the token', 
   assert.ok(!logs.join('\n').includes(TOKEN));
 
   const out = [];
-  assert.deepEqual(logoutAgent({ homeDir: home, log: (m) => out.push(m) }).removed, true);
+  const logged = await logoutAgent({
+    homeDir: home, log: (m) => out.push(m),
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }),
+  });
+  assert.equal(logged.removed, true);
+  assert.equal(logged.revoked, true);
   assert.equal(existsSync(configPath(home)), false);
-  assert.match(out.join('\n'), /no server logout/i);
+  assert.match(out.join('\n'), /revoked on the server/);
 
   const logs2 = [];
   assert.equal(await whoami({ homeDir: home, log: (m) => logs2.push(m) }), 2);
@@ -176,4 +181,153 @@ test('whoami: rejected token (401) returns 1 with a clear message', async () => 
   }), 1);
   assert.match(errs.join('\n'), /rejected \(401\)/);
   assert.ok(!errs.join('\n').includes(TOKEN));
+});
+
+test('login: already logged in with a valid token shows the user, no new device code', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'vv-login-'));
+  saveConfig({ server: 'https://example.com', token: TOKEN }, home);
+  const logs = [];
+  const calls = [];
+  const result = await deviceLogin({
+    server: 'https://example.com', homeDir: home,
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      return { ok: true, status: 200, json: async () => ({
+        ok: true, agent: true, user: { name: 'Bilal', email: 'bilal@example.com' },
+      }) };
+    },
+    log: (m) => logs.push(m), sleep: async () => { throw new Error('must not poll'); },
+  });
+  assert.equal(result.alreadyLoggedIn, true);
+  assert.deepEqual(calls, ['https://example.com/api/agent/whoami']);
+  assert.match(logs.join('\n'), /Already logged in as Bilal \(bilal@example\.com\)/);
+  assert.match(logs.join('\n'), /vibe-agent logout/);
+  assert.equal(JSON.parse(readFileSync(configPath(home), 'utf8')).token, TOKEN);
+  assert.ok(!logs.join('\n').includes(TOKEN));
+});
+
+test('login: valid token without user info falls back to "agent token valid"', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'vv-login-'));
+  saveConfig({ server: 'https://example.com', token: TOKEN }, home);
+  const logs = [];
+  const result = await deviceLogin({
+    server: 'https://example.com', homeDir: home,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true, agent: true }) }),
+    log: (m) => logs.push(m), sleep: async () => {},
+  });
+  assert.equal(result.alreadyLoggedIn, true);
+  assert.match(logs.join('\n'), /Already logged in \(agent token valid\)/);
+});
+
+test('login: rejected (401) token is cleared and the device flow starts', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'vv-login-'));
+  saveConfig({ server: 'https://example.com', token: 'stale-token-value-1234567890' }, home);
+  const logs = [];
+  const codeFlow = codeFetch([{ error: 'authorization_pending' }, { agent_token: TOKEN }]);
+  const fetchImpl = async (url, init) => {
+    const u = String(url);
+    if (u.endsWith('/api/agent/whoami')) return { ok: false, status: 401, json: async () => ({ error: 'Unauthorized' }) };
+    return codeFlow(url, init);
+  };
+  const result = await deviceLogin({
+    server: 'https://example.com', homeDir: home, fetchImpl,
+    log: (m) => logs.push(m), sleep: async () => {},
+  });
+  assert.equal(result.alreadyLoggedIn, undefined);
+  assert.match(logs.join('\n'), /rejected by the server/);
+  assert.equal(JSON.parse(readFileSync(configPath(home), 'utf8')).token, TOKEN);
+});
+
+test('login: unreachable whoami proceeds to the device flow, old token kept until replaced', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'vv-login-'));
+  saveConfig({ server: 'https://example.com', token: TOKEN }, home);
+  const logs = [];
+  const fetchImpl = async (url, init) => {
+    const u = String(url);
+    if (u.endsWith('/api/agent/whoami')) throw new Error('network down');
+    return codeFetch([{ agent_token: TOKEN }])(url, init);
+  };
+  const result = await deviceLogin({
+    server: 'https://example.com', homeDir: home, fetchImpl,
+    log: (m) => logs.push(m), sleep: async () => {},
+  });
+  assert.equal(result.server, 'https://example.com');
+  assert.match(logs.join('\n'), /Could not verify the saved login/);
+});
+
+test('login: token saved for a different server is not checked, flow starts', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'vv-login-'));
+  saveConfig({ server: 'https://other.example', token: TOKEN }, home);
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push(String(url));
+    return codeFetch([{ agent_token: TOKEN }])(url, init);
+  };
+  await deviceLogin({
+    server: 'https://example.com', homeDir: home, fetchImpl,
+    log: () => {}, sleep: async () => {},
+  });
+  assert.ok(!calls.some((u) => u.endsWith('/api/agent/whoami')), 'whoami must not be called for another server');
+  assert.equal(JSON.parse(readFileSync(configPath(home), 'utf8')).server, 'https://example.com');
+});
+
+test('whoami: prints the logged-in name from the server user object', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'vv-login-'));
+  saveConfig({ server: 'https://example.com', token: TOKEN }, home);
+  const logs = [];
+  assert.equal(await whoami({
+    homeDir: home, log: (m) => logs.push(m), errorLog: () => {},
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({
+      ok: true, agent: true, user: { name: 'Bilal', email: 'bilal@example.com' },
+    }) }),
+  }), 0);
+  assert.match(logs.join('\n'), /Logged in as Bilal \(bilal@example\.com\)/);
+});
+
+test('logout: revokes the token on the server and deletes the local copy', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'vv-login-'));
+  saveConfig({ server: 'https://example.com', token: TOKEN }, home);
+  const calls = [];
+  const logs = [];
+  const out = await logoutAgent({
+    homeDir: home, log: (m) => logs.push(m),
+    fetchImpl: async (url, init) => {
+      calls.push({ url: String(url), auth: init.headers.authorization });
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+  });
+  assert.deepEqual(out.removed, true);
+  assert.equal(out.revoked, true);
+  assert.deepEqual(calls, [{ url: 'https://example.com/api/agent/logout', auth: `Bearer ${TOKEN}` }]);
+  assert.equal(existsSync(configPath(home)), false);
+  assert.match(logs.join('\n'), /revoked on the server/);
+  assert.ok(!logs.join('\n').includes(TOKEN));
+});
+
+test('logout: server already rejected the token (401) still clears it locally', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'vv-login-'));
+  saveConfig({ server: 'https://example.com', token: TOKEN }, home);
+  const logs = [];
+  const out = await logoutAgent({
+    homeDir: home, log: (m) => logs.push(m),
+    fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({ error: 'Unauthorized' }) }),
+  });
+  assert.equal(out.removed, true);
+  assert.equal(out.revoked, false);
+  assert.equal(existsSync(configPath(home)), false);
+  assert.match(logs.join('\n'), /already rejected/);
+});
+
+test('logout: server unreachable still deletes locally and warns', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'vv-login-'));
+  saveConfig({ server: 'https://example.com', token: TOKEN }, home);
+  const logs = [];
+  const out = await logoutAgent({
+    homeDir: home, log: (m) => logs.push(m),
+    fetchImpl: async () => { throw new Error('network down'); },
+  });
+  assert.equal(out.removed, true);
+  assert.equal(out.revoked, null);
+  assert.equal(existsSync(configPath(home)), false);
+  assert.match(logs.join('\n'), /could not be reached/);
 });

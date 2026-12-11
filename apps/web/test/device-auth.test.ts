@@ -212,6 +212,49 @@ describe("device flow end-to-end (HTTP)", () => {
   });
 });
 
+describe("agent whoami identity + logout (revoke)", () => {
+  async function deviceTokenFor(tag: string) {
+    const { user, sessionToken } = await loginAsGithub(tag);
+    const cookie = { cookie: `vv_session=${sessionToken}` };
+    const issued = await (await post("/api/auth/device/code", {},
+      { "cf-connecting-ip": ip() })).json() as { device_code: string; user_code: string };
+    expect((await post("/api/auth/device/authorize", { user_code: issued.user_code },
+      { "cf-connecting-ip": ip(), ...cookie })).status).toBe(200);
+    const tok = await (await post("/api/auth/device/token",
+      { device_code: issued.device_code, grant_type: "device_code" },
+      { "cf-connecting-ip": ip() })).json() as { agent_token: string };
+    return { user, token: tok.agent_token };
+  }
+
+  it("whoami returns the linked user (name + email) for a valid agent token", async () => {
+    const { user, token } = await deviceTokenFor(uniq());
+    const r = await get("/api/agent/whoami", { authorization: `Bearer ${token}` });
+    expect(r.status).toBe(200);
+    const body = await r.json() as { ok: boolean; agent: boolean; user?: { name: string; email: string } };
+    expect(body.ok).toBe(true);
+    expect(body.user?.name).toBe("Gh User");
+    expect(body.user?.email).toBe(user.email);
+  });
+
+  it("logout revokes the token: whoami + github-token + second logout all fail after", async () => {
+    const { token } = await deviceTokenFor(uniq());
+    const auth = { authorization: `Bearer ${token}` };
+    expect((await get("/api/agent/whoami", auth)).status).toBe(200);
+    const out = await post("/api/agent/logout", {}, auth);
+    expect(out.status).toBe(200);
+    expect(((await out.json()) as { ok: boolean }).ok).toBe(true);
+    expect((await get("/api/agent/whoami", auth)).status).toBe(401);
+    expect((await get("/api/agent/github-token", auth)).status).toBe(401);
+    expect((await post("/api/agent/logout", {}, auth)).status).toBe(401);
+  });
+
+  it("logout without a token is 401; unknown token is 401", async () => {
+    expect((await post("/api/agent/logout", {})).status).toBe(401);
+    expect((await post("/api/agent/logout", {},
+      { authorization: "Bearer " + "0".repeat(64) })).status).toBe(401);
+  });
+});
+
 describe("device flow timing (unit, fake now)", () => {
   it("slow_down when polling too fast, expiry, single-use", async () => {
     const t0 = Date.now();

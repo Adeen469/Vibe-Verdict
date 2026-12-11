@@ -8,6 +8,7 @@ import { execCapture } from './docker.mjs';
 import { runBrowserChecks, runLighthouse } from '../../../packages/test-runners/src/browser.mjs';
 import { DEFAULT_SERVER as LOGIN_DEFAULT_SERVER, deviceLogin, logoutAgent, whoami } from './device-login.mjs';
 import { renderTerminalReport, runAudit } from './audit.mjs';
+import { createProgress } from './progress.mjs';
 
 const HELP = `vibe-agent — Vibe Verdict local agent
 
@@ -16,11 +17,14 @@ Usage:
       Log in from the CLI (device flow, like 'gh auth login'): prints a
       URL + code, you authorize on the website (Google/GitHub/email),
       the agent token is stored in ~/.vibe-verdict/agent.json (mode 0600)
-      and never printed. Default server: ${LOGIN_DEFAULT_SERVER}
+      and never printed. If you are already logged in, it shows the
+      logged-in user instead of starting a new login.
+      Default server: ${LOGIN_DEFAULT_SERVER}
   vibe-agent logout
-      Delete the locally stored token. No server logout is performed
-      (the website has no agent-token logout endpoint); the old token
-      stays valid server-side until it expires or is revoked.
+      Revoke the token on the server (POST /api/agent/logout) and delete
+      the locally stored token. If the server cannot be reached, the
+      local copy is still deleted and you are warned the old token may
+      remain valid server-side until it expires or is revoked.
   vibe-agent whoami
       Check the stored token against the server (GET /api/agent/whoami)
       and print logged-in / paired status. The token is never printed.
@@ -93,7 +97,7 @@ export async function main(argv = process.argv.slice(2)) {
     }
     if (command === 'logout') {
       if (rest.length) { console.error('Usage: vibe-agent logout'); return 2; }
-      logoutAgent();
+      await logoutAgent();
       return 0;
     }
     if (command === 'whoami') {
@@ -146,6 +150,7 @@ export async function main(argv = process.argv.slice(2)) {
         hostPort: flags.port === undefined ? 4173 : Number(flags.port),
         healthTimeoutMs: flags.timeout === undefined ? null : Number(flags.timeout) * 1000,
         checkOnly: Boolean(flags.check),
+        progress: createProgress(),
       });
       return 0;
     }

@@ -133,6 +133,20 @@ export async function claimPairingCodeFor(
 export async function verifyAgentTokenFor(env: Env, token: string | null): Promise<boolean> {
   return (await agentTokenOwnerFor(env, token)) !== undefined;
 }
+/** Revoke an agent token (logout): it stops working for whoami, job claim,
+ *  and GitHub-token fetch. Returns true when a live token was revoked,
+ *  false when the token was already invalid/revoked. */
+export async function revokeAgentTokenFor(env: Env, token: string | null): Promise<boolean> {
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return false;
+  const hash = await sha256Hex(token);
+  if (!env.DB) return tokenHashes.delete(hash);
+  try {
+    const res = await env.DB.prepare(
+      "UPDATE agent_tokens SET revoked=1 WHERE token_hash=? AND revoked=0",
+    ).bind(hash).run() as { meta?: { changes?: number } };
+    return (res?.meta?.changes ?? 0) > 0;
+  } catch { return false; }
+}
 /** Owner user id for an agent token; null = unbound/legacy token,
  *  undefined = invalid/revoked. Agent may only claim its owner's jobs
  *  (plus legacy unowned jobs). */

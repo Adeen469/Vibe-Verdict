@@ -534,3 +534,42 @@ lighter (#fcf9f0 -> #fdfcf7, card #fffdf6 -> #fffefb); logo design UNCHANGED
   Pushed 2026-12-12 after Bilal's approval. Live device-login against
   production NOT yet verified. Still for Bilal on his machine: real Docker
   audit, real login, real repo audit + PDF.
+- Login fixes 2026-12-12 (Bilal; pushed 2026-12-12 after his approval "ha push kr"): (1) second
+  `vibe-agent login` no longer starts a fresh device flow — it first
+  validates the saved token via shared `validateStoredToken` (GET
+  /api/agent/whoami) and prints "Already logged in as <name> (<email>).
+  Use `vibe-agent logout` to switch accounts." `whoami` shares the same
+  validation (no drift). A 401 clears the stale local copy, so the next
+  login starts fresh; a network failure leaves the token alone and the
+  login proceeds (with a note); a token saved for a different --server
+  is not checked. (2) `vibe-agent logout` is now real: POST
+  /api/agent/logout revokes the token server-side (new
+  `revokeAgentTokenFor` in agent-pairing.ts: D1 revoked=1 / in-memory
+  delete; whoami, job claim and GitHub-token fetch all stop accepting
+  it) AND deletes the local copy; unreachable server still deletes
+  locally with a warning. (3) GET /api/agent/whoami now returns the
+  linked user (publicUser: name + email) when the token has an owner,
+  so login/whoami can name the user; legacy owner-less tokens still
+  answer {ok:true, agent:true}. Tests: agent 56 (incl. 9 new login +
+  3 new logout), web 124 (incl. 3 new whoami-identity/logout tests).
+- Progress indicator 2026-12-12 (Bilal: Docker build looked stuck; pushed 2026-12-12 with the login fixes): new `apps/agent/src/progress.mjs` — ASCII
+  spinner with elapsed seconds on one line when stdout is a TTY
+  (Windows CMD included), status line every 10s when piped/redirected;
+  stop() clears the spinner line before the real result/error is
+  printed, final report stays clean. Wired into `vibe-agent audit`
+  (clone + Docker build + health wait), `vibe-agent start` jobs
+  (clone + sandbox) and `vibe-agent run`. Tests: 4 new in
+  apps/agent/test/progress.test.mjs (TTY frames/elapsed, non-TTY
+  status lines, restart, mocked slow build emits the spinner + build
+  time). Full test:all 229/229 (web 124, agent 56, adapters 21,
+  test-runners 16, report 12), lint + typecheck pass. Agent zip rebuilt
+  2026-12-12: 81,229 bytes, SHA-256
+  36b99856acbb4facebebaca4b1c63762e8a16ebbaa33bc3f82b29753b544bc2c
+  (embedded agent-download.ts + .sha256 + landing checksum all match).
+  Verified end-to-end from the rebuilt zip against a mock server:
+  login -> second login "Already logged in as Bilal
+  (bilal@example.com)" (no new code) -> whoami names the user ->
+  logout revokes server-side -> whoami "Not logged in" -> login again
+  starts a fresh flow. Still to verify on Bilal's machine: real
+  Google/GitHub device login, real Docker audit with the spinner
+  visible, and the PDF. Pushed 2026-12-12 after Bilal's approval.

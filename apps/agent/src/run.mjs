@@ -14,6 +14,7 @@ import {
   dockerStatus, execCapture, waitForHealth,
 } from './docker.mjs';
 import { sandboxEnv } from './env.mjs';
+import { createProgress } from './progress.mjs';
 
 const EXCLUDED_DIRS = new Set(['.git', 'node_modules', '.next', 'dist', 'build', '.turbo', '.cache', '.wrangler']);
 
@@ -86,6 +87,7 @@ export async function runSandbox({
   fetchImpl = fetch,
   log = console.log,
   onReady = null,
+  progress = null,
 } = {}) {
   const repoDir = resolve(repoPath ?? '');
   if (!repoPath || !existsSync(repoDir) || !statSync(repoDir).isDirectory()) {
@@ -138,17 +140,25 @@ export async function runSandbox({
     writeFileSync(join(stagingDir, '.dockerignore'), DOCKERIGNORE);
 
     log('Building sandbox image (caps: 2 CPU, 4g RAM, 256 PIDs, read-only rootfs)...');
-    const build = await exec(
-      'docker',
-      buildDockerBuildArgs({ image, dockerfilePath: join(stagingDir, 'Dockerfile'), contextDir: stagingDir }),
-      { timeoutMs: 600_000 },
-    );
+    const buildProgress = progress ?? createProgress();
+    buildProgress?.start('Building sandbox image (pulling base image, installing deps)...');
+    let build;
+    try {
+      build = await exec(
+        'docker',
+        buildDockerBuildArgs({ image, dockerfilePath: join(stagingDir, 'Dockerfile'), contextDir: stagingDir }),
+        { timeoutMs: 600_000 },
+      );
+    } finally {
+      buildProgress?.stop();
+    }
     if (build.error || build.code !== 0) {
       // Buildkit writes progress to stderr and the error can be in either
       // stream; clean both together so the failing step is never cut off.
       throw new Error(cleanDockerBuildFailure(
         `${build.stdout ?? ''}\n${build.stderr ?? ''}`.trim() || build.error?.message || ''));
     }
+    if (buildProgress) log(`Sandbox image built in ${buildProgress.elapsedSeconds()}s.`);
 
     const run = await exec(
       'docker',
@@ -166,11 +176,14 @@ export async function runSandbox({
       throw new Error(`Docker run failed: ${cleanContainerLogs(run.stderr || run.error?.message || '')}`);
     }
 
+    const healthProgress = progress ?? createProgress();
     try {
+      healthProgress?.start('Waiting for the sandbox app to answer...');
       await waitForHealth(url, {
         timeoutMs: healthTimeoutMs ?? plan.healthTimeoutMs ?? 60_000, fetchImpl,
       });
     } catch (err) {
+      healthProgress?.stop();
       const logs = await exec('docker', ['logs', '--tail', '80', containerName], { timeoutMs: 10_000 });
       const tail = cleanContainerLogs(`${logs.stdout ?? ''}\n${logs.stderr ?? ''}`);
       const where = repo.appDir ? ` (${repo.appDir}, ${plan.stack}, start: ${plan.startCommand})` : '';
@@ -178,6 +191,7 @@ export async function runSandbox({
         `Sandbox app did not start${where}: ${err.message}` +
         (tail ? `\nLast container logs:\n${tail}` : '\nThe container produced no logs.'));
     }
+    healthProgress?.stop();
     log(`Sandbox app is up: ${url} (127.0.0.1 only, repo: ${basename(repoDir)})`);
     if (onReady) await onReady({ url, stack: plan.stack, hostPort, appDir: repo.appDir, detail });
 

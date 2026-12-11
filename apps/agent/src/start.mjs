@@ -8,6 +8,7 @@ import { loadConfig } from './config.mjs';
 import { execCapture } from './docker.mjs';
 import { validateServerUrl } from './pair.mjs';
 import { runSandbox } from './run.mjs';
+import { createProgress } from './progress.mjs';
 import { runBrowserChecks, runLighthouse } from '../../../packages/test-runners/src/browser.mjs';
 import { runEndpointSecurity } from '../../../packages/test-runners/src/endpoint-security.mjs';
 import { runLoadTest } from '../../../packages/test-runners/src/load-stress.mjs';
@@ -120,12 +121,12 @@ export async function defaultSandboxRunners(url, { exec = execCapture } = {}) {
  */
 export async function runSandboxAudit(cloneDir, {
   exec = execCapture, log = console.log, onStage = async () => {},
-  sandbox = runSandbox, runners = null,
+  sandbox = runSandbox, runners = null, progress = null,
 } = {}) {
   let report = null;
   const run = runners ?? ((url) => defaultSandboxRunners(url, { exec }));
   const sandboxResult = await sandbox({
-    repoPath: cloneDir, checkOnly: true, log,
+    repoPath: cloneDir, checkOnly: true, log, progress,
     onReady: async ({ url, stack, appDir, detail }) => {
       await onStage('testing');
       const findings = (await run(url)).slice(0, MAX_FINDINGS).map(cleanFinding);
@@ -147,7 +148,7 @@ export async function runSandboxAudit(cloneDir, {
 /** Clone (public HTTPS only, no credentials) + sandbox + runners. */
 export async function executeJob(job, {
   exec = execCapture, log = console.log, onStage = async () => {},
-  sandbox = runSandbox, runners = null,
+  sandbox = runSandbox, runners = null, progress = null,
 } = {}) {
   const v = validateJob(job);
   if (!v.ok) return blocked(v.reason);
@@ -156,10 +157,16 @@ export async function executeJob(job, {
   try {
     await onStage('cloning');
     log(`Job ${job.id.slice(0, 8)}: cloning github.com/${v.owner}/${v.repo} (public, depth 1)...`);
-    const clone = await exec('git',
-      ['clone', '--depth', '1', '--single-branch', '--no-tags',
-       `https://github.com/${v.owner}/${v.repo}.git`, cloneDir],
-      { timeoutMs: 600_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+    progress?.start('Cloning repo...');
+    let clone;
+    try {
+      clone = await exec('git',
+        ['clone', '--depth', '1', '--single-branch', '--no-tags',
+         `https://github.com/${v.owner}/${v.repo}.git`, cloneDir],
+        { timeoutMs: 600_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+    } finally {
+      progress?.stop();
+    }
     if (clone.error || clone.code !== 0) {
       const why = clone.error?.code === 'ENOENT'
         ? 'git is not installed on this machine — install Git and re-run.'
@@ -169,7 +176,7 @@ export async function executeJob(job, {
     await onStage('sandbox');
     log('Building Docker sandbox and running tests (this can take a few minutes)...');
     const { findings, stack, appDir } = await runSandboxAudit(cloneDir, {
-      exec, log, onStage, sandbox, runners,
+      exec, log, onStage, sandbox, runners, progress,
     });
     const counts = {};
     for (const f of findings) counts[f.severity] = (counts[f.severity] ?? 0) + 1;
@@ -253,6 +260,7 @@ export async function startAgent({
       log(`Claimed job for ${redact(job.target)} — running sandbox audit...`);
       const outcome = await execute(job, {
         log,
+        progress: createProgress(),
         onStage: async (stage) => {
           await api(fetchImpl, server, config.token,
             `/api/agent/jobs/${job.id}/progress`, { stage }).catch(() => {});

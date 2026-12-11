@@ -21,6 +21,7 @@ import { loadConfig } from './config.mjs';
 import { execCapture } from './docker.mjs';
 import { validateServerUrl } from './pair.mjs';
 import { runSandboxAudit, redact } from './start.mjs';
+import { createProgress } from './progress.mjs';
 import { runStaticAudit } from './static-audit.mjs';
 import { scoreCategories } from './scoring.mjs';
 import { generateFixPrompts } from '../../../packages/report/src/fix-prompt.mjs';
@@ -226,17 +227,24 @@ export function renderTerminalReport(report) {
 export async function runAudit(rawTarget, {
   server = DEFAULT_SERVER, homeDir, outDir = process.cwd(),
   exec = execCapture, fetchImpl = fetch, log = console.log,
-  sandbox = null, runners = null, onStage = async () => {},
+  sandbox = null, runners = null, onStage = async () => {}, progress = null,
 } = {}) {
   const v = validateRepoTarget(rawTarget);
   if (!v.ok) return { blocked: true, reason: v.reason };
   const { owner, repo } = v;
   const target = `${owner}/${repo}`;
   const workDir = mkdtempSync(join(tmpdir(), 'vibe-verdict-audit-'));
+  const spinner = progress ?? createProgress();
   try {
     log(`Auditing ${target}...`);
     log(`[1/3] Cloning github.com/${target} (public, depth 1)...`);
-    const clone = await cloneRepo(owner, repo, workDir, { exec, log, homeDir, server, fetchImpl });
+    spinner?.start('Cloning repo...');
+    let clone;
+    try {
+      clone = await cloneRepo(owner, repo, workDir, { exec, log, homeDir, server, fetchImpl });
+    } finally {
+      spinner?.stop();
+    }
     if (!clone.ok) return { blocked: true, reason: clone.reason };
     const cloneDir = clone.cloneDir;
 
@@ -252,7 +260,7 @@ export async function runAudit(rawTarget, {
     let detail = '';
     try {
       const sandboxResult = await runSandboxAudit(cloneDir, {
-        exec, log, onStage, sandbox: sandbox ?? undefined, runners,
+        exec, log, onStage, sandbox: sandbox ?? undefined, runners, progress: spinner,
       });
       findings.push(...sandboxResult.findings);
       stack = sandboxResult.stack;

@@ -42,10 +42,56 @@ async function postJson(fetchImpl, url, body, timeoutMs) {
 
 function describeWhoami(body) {
   if (!body || typeof body !== 'object') return 'Logged in (token valid).';
+  const user = body.user && typeof body.user === 'object' ? body.user : null;
+  const name = typeof user?.name === 'string' && user.name ? user.name
+    : typeof body.name === 'string' && body.name ? body.name : null;
+  const email = typeof user?.email === 'string' && user.email ? user.email
+    : typeof body.email === 'string' && body.email ? body.email : null;
+  if (name && email) return `Logged in as ${name} (${email}).`;
+  if (name) return `Logged in as ${name}.`;
+  if (email) return `Logged in as ${email}.`;
   if (body.ok === true || body.agent === true) return 'Logged in (agent token valid).';
-  const email = body.email ?? body.user?.email ?? null;
-  if (typeof email === 'string') return `Logged in as ${email}.`;
   return 'Logged in (token valid).';
+}
+
+/**
+ * Validate the locally stored token against the server (GET /api/agent/whoami).
+ * Shared by `whoami` and the `login` pre-check so they can never drift apart.
+ *
+ * @returns {{status:'none'|'valid'|'invalid'|'unreachable', server:string|null, body:object|null}}
+ *   'none' = no token/server stored (or stored server URL invalid);
+ *   'invalid' = server answered 401 — the token is dead, so the stale local
+ *   copy is deleted when `clearOnInvalid` is set; 'unreachable' = network
+ *   error or a non-401 server error — the local token is left alone, the
+ *   caller decides (login proceeds to a fresh device flow).
+ */
+export async function validateStoredToken({
+  homeDir, server = null, fetchImpl = fetch, timeoutMs = DEFAULT_LOGIN_TIMEOUT_MS,
+  clearOnInvalid = false,
+} = {}) {
+  const config = loadConfig(homeDir);
+  if (!config?.token || !config?.server) return { status: 'none', server: null, body: null };
+  let base;
+  try { base = validateServerUrl(server ?? config.server); } catch {
+    return { status: 'none', server: config.server, body: null };
+  }
+  let res;
+  try {
+    res = await fetchImpl(new URL('/api/agent/whoami', base), {
+      headers: { authorization: `Bearer ${config.token}` },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    return { status: 'unreachable', server: base.origin, body: null };
+  }
+  if (res.status === 401) {
+    if (clearOnInvalid) { try { unlinkSync(configPath(homeDir)); } catch { /* already gone */ } }
+    return { status: 'invalid', server: base.origin, body: null };
+  }
+  if (!res.ok) return { status: 'unreachable', server: base.origin, body: null };
+  let body = null;
+  try { body = await res.json(); } catch { /* empty body still means valid */ }
+  return { status: 'valid', server: base.origin, body };
 }
 
 /**
@@ -63,6 +109,30 @@ export async function deviceLogin({
   timeoutMs = DEFAULT_LOGIN_TIMEOUT_MS, signal = null,
 } = {}) {
   const base = validateServerUrl(server);
+  // Already logged in? If the saved token belongs to THIS server and the
+  // server still accepts it, show the user instead of starting a new
+  // device flow. A token saved for a different --server is not checked.
+  const stored = loadConfig(homeDir);
+  if (stored?.token && stored?.server) {
+    try {
+      if (validateServerUrl(stored.server).origin === base.origin) {
+        const check = await validateStoredToken({
+          homeDir, server: base.origin, fetchImpl, timeoutMs, clearOnInvalid: true,
+        });
+        if (check.status === 'valid') {
+          const who = describeWhoami(check.body); // "Logged in as X." / "Logged in (agent token valid)."
+          log(`Already ${who.charAt(0).toLowerCase()}${who.slice(1)} Server: ${base.origin}.`);
+          log('Use `vibe-agent logout` to switch accounts.');
+          return { alreadyLoggedIn: true, server: base.origin, configPath: configPath(homeDir) };
+        }
+        if (check.status === 'invalid') {
+          log('Stored token was rejected by the server — logging in again.');
+        } else if (check.status === 'unreachable') {
+          log('Could not verify the saved login (server unreachable) — starting a fresh login.');
+        }
+      }
+    } catch { /* stored server URL invalid — fall through to device flow */ }
+  }
   let stopped = false;
   const onSignal = () => { stopped = true; };
   if (!signal) {
@@ -150,29 +220,51 @@ export async function deviceLogin({
 }
 
 /**
- * Delete the locally stored login/pairing token. No server call is made:
- * there is no server logout endpoint for agent tokens, so the token stays
- * valid server-side until it expires or is revoked — say so to the user.
- * @returns {{removed:boolean, configPath:string}}
+ * Log out: revoke the token on the server (POST /api/agent/logout) AND
+ * delete the local copy. The local copy is always deleted, even when the
+ * server cannot be reached — in that case the user is told the old token
+ * may still be valid server-side until it expires or is revoked.
+ * @returns {{removed:boolean, revoked:boolean|null, configPath:string}}
+ *   revoked: true = server revoked it, false = server already rejected it,
+ *   null = server unreachable / other error.
  */
-export function logoutAgent({ homeDir, log = console.log } = {}) {
+export async function logoutAgent({
+  homeDir, log = console.log, fetchImpl = fetch, timeoutMs = DEFAULT_LOGIN_TIMEOUT_MS,
+} = {}) {
   const path = configPath(homeDir);
   const config = loadConfig(homeDir);
   if (!config?.token) {
     log('Not logged in (no local token found).');
-    return { removed: false, configPath: path };
+    return { removed: false, revoked: null, configPath: path };
+  }
+  const token = config.token;
+  let revoked = null;
+  if (config.server) {
+    try {
+      const base = validateServerUrl(config.server);
+      const res = await fetchImpl(new URL('/api/agent/logout', base), {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      revoked = res.ok ? true : res.status === 401 ? false : null;
+    } catch {
+      revoked = null;
+    }
   }
   try { unlinkSync(path); } catch { /* already gone */ }
-  log('Logged out: local token deleted.');
-  log('Note: no server logout was performed (the website has no agent-token logout endpoint); the old token remains valid server-side until it expires or is revoked. Log in again to get a fresh token.');
-  return { removed: true, configPath: path };
+  if (revoked === true) log('Logged out: token revoked on the server and deleted locally.');
+  else if (revoked === false) log('Logged out: the server had already rejected this token; local copy deleted.');
+  else log('Logged out locally, but the server could not be reached to revoke the token — the old token may remain valid server-side until it expires or is revoked.');
+  return { removed: true, revoked, configPath: path };
 }
 
 /**
  * Check the stored token against the server: GET /api/agent/whoami.
- * The live server answers {ok:true, agent:true} for a valid token
- * (401 otherwise) — no user/email is returned by that endpoint.
- * Never prints the token.
+ * The server answers {ok:true, agent:true, user?} for a valid token
+ * (401 otherwise). Never prints the token. A 401 also deletes the stale
+ * local copy, so a following `login` starts fresh instead of re-checking
+ * a dead token.
  * @returns {0|1|2} exit code: 0 logged in, 1 token rejected/server error, 2 not logged in.
  */
 export async function whoami({
@@ -189,28 +281,19 @@ export async function whoami({
     errorLog(`Stored server URL is invalid (${config.server}). Log in again.`);
     return 1;
   }
-  let res;
-  try {
-    res = await fetchImpl(new URL('/api/agent/whoami', base), {
-      headers: { authorization: `Bearer ${config.token}` },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (err) {
-    errorLog(`could not reach server at ${base.origin}: ${err.cause?.message ?? err.message}`);
+  const check = await validateStoredToken({
+    homeDir, fetchImpl, timeoutMs, clearOnInvalid: true,
+  });
+  if (check.status === 'valid') {
+    log(`${describeWhoami(check.body)} Server: ${base.origin}.`);
+    if (config.pairedAt) log(`Paired: yes (paired ${config.pairedAt}).`);
+    else log('Paired: no pairing code used (device login only).');
+    return 0;
+  }
+  if (check.status === 'invalid') {
+    errorLog('Stored token was rejected (401) and the stale local copy was deleted. Log in again with `vibe-agent login`.');
     return 1;
   }
-  if (res.status === 401) {
-    errorLog('Stored token was rejected (401). Log in again with `vibe-agent login`.');
-    return 1;
-  }
-  if (!res.ok) {
-    errorLog(`whoami failed (HTTP ${res.status}).`);
-    return 1;
-  }
-  let body = null;
-  try { body = await res.json(); } catch { /* empty body still means valid */ }
-  log(`${describeWhoami(body)} Server: ${base.origin}.`);
-  if (config.pairedAt) log(`Paired: yes (paired ${config.pairedAt}).`);
-  else log('Paired: no pairing code used (device login only).');
-  return 0;
+  errorLog(`could not reach server at ${base.origin} to check the login.`);
+  return 1;
 }
