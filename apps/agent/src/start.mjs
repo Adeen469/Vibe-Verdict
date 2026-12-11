@@ -132,12 +132,13 @@ export async function executeJob(job, {
     });
     const sandboxResult = await sandbox({
       repoPath: cloneDir, checkOnly: true, log,
-      onReady: async ({ url, stack }) => {
+      onReady: async ({ url, stack, appDir, detail }) => {
         await onStage('testing');
         const findings = (await run(url)).slice(0, MAX_FINDINGS).map(cleanFinding);
         findings.unshift(cleanFinding({ category: 'Functional', severity: 'pass',
-          title: `Sandbox app started (${stack})`,
-          evidence: 'Docker sandbox built and answered HTTP on 127.0.0.1.', fix: '' }));
+          title: `Sandbox app started (${stack}${appDir ? ` in ${appDir}` : ''})`,
+          evidence: `Docker sandbox built and answered HTTP on 127.0.0.1. ${detail ?? ''}`.trim(),
+          fix: '' }));
         report = findings;
       },
     });
@@ -145,11 +146,14 @@ export async function executeJob(job, {
     const counts = {};
     for (const f of findings) counts[f.severity] = (counts[f.severity] ?? 0) + 1;
     return { ok: true, result: { status: 'done', stack: sandboxResult.stack,
-      summary: `Sandbox audit done (${sandboxResult.stack}): ` +
+      summary: `Sandbox audit done (${sandboxResult.stack}${sandboxResult.appDir ? ` in ${sandboxResult.appDir}` : ''}): ` +
         Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(', ') + '.',
       findings } };
   } catch (err) {
-    return blocked(`Sandbox run failed: ${redact(err.message).slice(0, 500)}`);
+    // Run errors are already clean and self-describing (failing build step
+    // + real error, or a clear Blocked reason); do not bury them under a
+    // prefix or cut them at 500 chars like the first real run did.
+    return blocked(redact(err.message).slice(0, 980));
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }

@@ -3,7 +3,10 @@ import { join } from 'node:path';
 import { detectPython } from './python.mjs';
 import { detectServices } from './services.mjs';
 
-export const STACKS = ['next', 'react-vite', 'express', 'node', 'flask', 'django', 'fastapi', 'python', 'unknown'];
+export const STACKS = ['next', 'react-vite', 'cloudflare-worker', 'express', 'node', 'flask', 'django', 'fastapi', 'python', 'unknown'];
+
+/** Wrangler config file names; presence means a Cloudflare Worker app. */
+export const WRANGLER_CONFIGS = ['wrangler.toml', 'wrangler.jsonc', 'wrangler.json'];
 
 function allDeps(pkg) {
   return {
@@ -117,5 +120,23 @@ export function detectStackInDir(dir) {
     if (py) return { stack: py.stack, confidence: py.confidence, reasons: py.reasons,
       packageManager: 'pip', hasLockfile: false, services: detectServices(py.deps), python: py, pkg: null, fileList };
   }
-  return { ...detectFromPackageJson(pkg, fileList), pkg, fileList };
+  const base = detectFromPackageJson(pkg, fileList);
+  // A wrangler config is definitive: this is a Cloudflare Worker, NOT a
+  // plain Node server. Treating it as `node index.js` produced the cryptic
+  // first-real-run failure on Vibe Verdict itself (2026-12-11). Framework
+  // apps that merely deploy via wrangler (Next/Vite) keep their framework,
+  // which serves fine in the sandbox without workerd.
+  const wranglerConfig = WRANGLER_CONFIGS.find((f) => fileList.includes(f)) ?? null;
+  if (wranglerConfig && !['next', 'react-vite'].includes(base.stack)) {
+    return {
+      ...base,
+      stack: 'cloudflare-worker',
+      confidence: 'high',
+      reasons: [`${wranglerConfig} present (Cloudflare Worker)`],
+      worker: { config: wranglerConfig },
+      pkg,
+      fileList,
+    };
+  }
+  return { ...base, pkg, fileList };
 }

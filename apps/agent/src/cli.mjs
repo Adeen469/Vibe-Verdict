@@ -86,7 +86,7 @@ export async function main(argv = process.argv.slice(2)) {
       await runSandbox({
         repoPath: positional[0],
         hostPort: flags.port === undefined ? 4173 : Number(flags.port),
-        healthTimeoutMs: flags.timeout === undefined ? 60_000 : Number(flags.timeout) * 1000,
+        healthTimeoutMs: flags.timeout === undefined ? null : Number(flags.timeout) * 1000,
         checkOnly: Boolean(flags.check),
       });
       return 0;

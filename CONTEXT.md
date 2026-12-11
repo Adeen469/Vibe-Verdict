@@ -332,3 +332,65 @@ Last updated: 2026-12-10 (all-three auth session)
   origin/redirect, GitHub OAuth homepage/callback, Turnstile hostname,
   agent re-pair with new --server URL. Agent zip rebuilt
   51,930 bytes SHA-256 9d9a220404c35b09c01155a6f2697e01375b675d40b65f89e04f14103a16d3af.
+- 2026-12-11 first REAL Docker run verified on Bilal's Windows machine
+  (agent re-paired to qaengineer): job claim, public clone, stack detect,
+  Docker build, result posted, agent back to waiting — pipeline works.
+  The build itself failed honestly at root `npm run build` because Vibe
+  Verdict is a monorepo + Cloudflare Worker and the workspace root was
+  detected as plain `node index.js`; the report also showed ugly truncated
+  buildkit/npm-notice noise with the real error cut off. Bilal:
+  "to code aisa krna ki monorepo ko bhi test kare".
+- 2026-12-11 monorepo support in the agent (packages/adapters/src/
+  monorepo.mjs `detectRepo`): npm/yarn workspaces (array or {packages}),
+  pnpm-workspace.yaml, and conventional apps/* + packages/* + services/*
+  (+ common top-level web/api dirs) with no declaration. Every candidate
+  gets stack detection; pure libraries/CLIs (exports-only, bin+test only,
+  no entry/start) are skipped with reasons; main app is deterministic
+  (apps/ < services/+top-level < packages/; next < react-vite <
+  cloudflare-worker < express < Flask/Django/FastAPI < node-with-entry;
+  web-like names; path) and the choice + skipped list go in the job log
+  AND the report. Root framework/Worker app still wins (single-app
+  unchanged); workspace root with only orchestration scripts is never
+  plain node; no runnable app = Blocked listing every candidate.
+  Sandbox: whole repo copied, workspace deps install at root (hoisted
+  lockfile), conventional app installs in its own dir, build/start in the
+  app dir, binaries via PATH (app .bin then root .bin — no npx, nothing
+  downloads at container start), Python subdirectory apps run too.
+  Caps unchanged (2 CPU/4g/256 PIDs/cap-drop ALL/read-only/127.0.0.1,
+  dummy env from root+app .env.example, --ignore-scripts ALWAYS).
+- Worker decision 2026-12-11: ATTEMPT it, do not pre-block. wrangler.toml/
+  jsonc = cloudflare-worker stack (Next/Vite that deploy via wrangler keep
+  their framework). Runs `wrangler dev --local --port 3000 --ip 0.0.0.0
+  --persist-to /tmp/wrangler-state` on node:22-slim (workerd is glibc-only,
+  alpine/musl cannot run it), tmpfs only for the app's .wrangler dir,
+  120s health, metrics off, build script never run (it is usually a
+  deploy dry-run/typecheck; wrangler dev bundles itself). Security:
+  --ignore-scripts was NOT dropped — workerd/esbuild platform binaries
+  already on disk in @cloudflare/@esbuild optional deps are copied where
+  the JS shims expect them (no repo/dependency code executes at build).
+  Evidence: `wrangler dev --local` booted Vibe Verdict itself in the dev
+  VM in ~4s (/ and /api/health 200, top-level config has only local
+  assets; D1/KV/Queues are env-only so code fallbacks apply). No wrangler
+  dependency = clear Blocked + reason. Still unverified in real Docker
+  (dev VM has no Docker): workerd under cap-drop ALL/read-only on Bilal's
+  machine is the next test; if it fails the report now shows the real
+  container logs. Local bindings/secrets are never real ones.
+- Clean failure messages 2026-12-11 (apps/agent/src/docker.mjs
+  cleanDockerBuildFailure/cleanContainerLogs): failing buildkit step +
+  command + exit code + real error lines only (prefixes, timestamps, npm
+  notices, progress stripped; capped ~850 chars; secret redaction in
+  start.mjs unchanged, 500-char cut removed). Start/health failure names
+  app dir + stack + start command + last meaningful container logs.
+- Agent zip rebuilt 2026-12-11: 58,065 bytes, SHA-256
+  e4f64e225b13eed98e048d0d460988d410f1db86715896965ccae0bef3d3a3f2
+  (embedded agent-download.ts + .sha256 + landing checksum updated;
+  landing copy now says monorepos supported, Docker pipeline verified on
+  a real machine, successful complete audit still being verified).
+  Bilal next: re-download agent, doctor, start (leave CMD open), sandbox
+  audit Adeen469/Vibe-Verdict again — expected now: monorepo detected,
+  apps/web Worker chosen, root npm ci, wrangler dev in Docker; then a
+  normal Express/Next sample for the classic complete audit.
+  Known limits: yarn Berry `--frozen-lockfile` may need `--immutable`
+  (yarn v1 assumed), mid-path workspace globs (apps/*/web) not expanded
+  (conventional scan still runs), only the ONE main app is sandbox-tested
+  per job (others listed, not run), private-repo clone still Blocked.

@@ -29,3 +29,11 @@ Tests: `npm test` (node:test, no Docker required).
 Packaging: `npm run package` -> `dist/vibe-agent/` (Win/Linux launchers + SHA256SUMS, unsigned, Node>=18). `vibe-agent test <sandbox-url> [--lighthouse]` runs browser/Lighthouse checks.
 
 After pairing, run `vibe-agent.cmd start` (Windows) / `./vibe-agent.sh start` (Linux) and leave the window open — it polls for sandbox jobs; pairing alone does not start anything. Ctrl-C stops.
+
+Monorepos work (2026-12-11): workspaces (npm/yarn/pnpm) and apps/* layouts
+are detected, the main app is chosen with the choice + skipped candidates
+printed in the job log and report, deps install at the workspace root, and
+the app runs in its own directory under the same caps. Cloudflare Worker
+apps run locally via `wrangler dev --local` (no login, no real bindings or
+secrets). Build/start failures report the failing step and the real error
+lines only — no buildkit prefixes or npm notices.

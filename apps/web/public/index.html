@@ -56,7 +56,7 @@ endpoint security, load/stress, disaster checks) runs in a Docker sandbox on
 free website tier. Docker is compulsory for complete testing; without Docker only
 a partial audit is possible and the report says so.</p>
 <p><a class="download-btn" href="/downloads/vibe-agent.zip" download>Download agent (Windows / Linux)</a></p>
-<p class="muted">Node.js &gt;= 18 + Docker compulsory for complete testing. Unsigned build — Windows may warn. A real Docker run is still being verified. SHA-256: <code>9d9a220404c35b09c01155a6f2697e01375b675d40b65f89e04f14103a16d3af</code> (<a href="/downloads/vibe-agent.zip.sha256">checksum file</a>)</p>
+<p class="muted">Node.js &gt;= 18 + Docker compulsory for complete testing. Unsigned build — Windows may warn. Monorepos supported (workspaces / apps/*; the agent picks the main app and says why). The Docker pipeline is verified on a real machine; a successful complete audit is still being verified. SHA-256: <code>e4f64e225b13eed98e048d0d460988d410f1db86715896965ccae0bef3d3a3f2</code> (<a href="/downloads/vibe-agent.zip.sha256">checksum file</a>)</p>
 <p class="muted">Windows CMD se download:</p>
 <pre><code>curl -L -o vibe-agent.zip https://vibe-verdict.qaengineer.workers.dev/downloads/vibe-agent.zip
 tar -xf vibe-agent.zip
@@ -84,7 +84,7 @@ sandbox clone is not supported yet and will be reported Blocked with a reason.</
 <section id="sandbox-report" aria-live="polite"></section></section>
 <section class="card"><h2>Honest limits</h2>
 <ul><li>Website audit here is fetch-based + static repo checks — the project is not run on our servers</li>
-<li>Browser/Lighthouse/load/stress/disaster tests run only in your local Docker sandbox (agent above); a real Docker run is still being verified, so those results are Untested with reasons until then</li>
+<li>Browser/Lighthouse/load/stress/disaster tests run only in your local Docker sandbox (agent above); the Docker pipeline is verified on a real machine, and anything that cannot run is Untested/Blocked with the reason, never a fake pass</li>
 <li>Login (email/Google/GitHub), private repos, email reports and Turnstile activate when their secrets are configured — the status line above says what is on</li>
 <li>GitHub Actions fallback template uses your own free minutes (2000/month)</li>
 <li>Reports are private, kept at most 72 hours, and deletable</li></ul></section>

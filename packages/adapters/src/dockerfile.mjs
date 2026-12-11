@@ -1,6 +1,25 @@
 import { pythonDockerfile, pythonStartCommand } from './python.mjs';
 export const INTERNAL_PORT = 3000;
 const NODE_IMAGE = 'node:22-alpine';
+// workerd (the Workers runtime) ships glibc Linux binaries only, so Worker
+// apps get the Debian slim image instead of musl alpine.
+const WORKER_IMAGE = 'node:22-slim';
+
+// Installs always use --ignore-scripts (untrusted repo), so workerd/esbuild
+// postinstall steps never ran. Their platform binaries are already on disk
+// in the @cloudflare/@esbuild optional-dependency packages; copy them where
+// the JS shims expect them. This executes NO repo or dependency code — it
+// only copies files the package manager already downloaded. Best-effort:
+// any layout it does not recognise is left alone and wrangler's own error
+// is reported cleanly.
+const WORKER_BINARY_FIXUP = [
+  'RUN for f in $(find /app -maxdepth 8 -path \'*/node_modules/@cloudflare/workerd-linux-*/bin/workerd\' -type f 2>/dev/null); do',
+  'd=$(dirname $(dirname $(dirname $(dirname "$f"))));',
+  'if [ -d "$d/workerd/bin" ]; then cp "$f" "$d/workerd/bin/workerd" && chmod +x "$d/workerd/bin/workerd"; fi; done;',
+  'for f in $(find /app -maxdepth 8 -path \'*/node_modules/@esbuild/linux-*/bin/esbuild\' -type f 2>/dev/null); do',
+  'd=$(dirname $(dirname $(dirname $(dirname "$f"))));',
+  'if [ -d "$d/esbuild/bin" ]; then cp "$f" "$d/esbuild/bin/esbuild" && chmod +x "$d/esbuild/bin/esbuild"; fi; done; true',
+].join(' ');
 
 const ENTRY_CANDIDATES = [
   'server.js',
@@ -46,12 +65,18 @@ export function findEntryFile(pkg, fileList = []) {
   return ENTRY_CANDIDATES.find((c) => files.has(c)) ?? null;
 }
 
-export function startCommandFor(stack, pkg = {}, fileList = [], packageManager = 'npm') {
+export function startCommandFor(stack, pkg = {}, fileList = [], packageManager = 'npm', { binPrefix = './node_modules/.bin/' } = {}) {
   switch (stack) {
     case 'next':
-      return `./node_modules/.bin/next start -H 0.0.0.0 -p ${INTERNAL_PORT}`;
+      return `${binPrefix}next start -H 0.0.0.0 -p ${INTERNAL_PORT}`;
     case 'react-vite':
-      return `./node_modules/.bin/vite preview --host 0.0.0.0 --port ${INTERNAL_PORT} --strictPort`;
+      return `${binPrefix}vite preview --host 0.0.0.0 --port ${INTERNAL_PORT} --strictPort`;
+    case 'cloudflare-worker':
+      // Local simulation only: no Cloudflare login, no real bindings or
+      // secrets (top-level config; D1/KV/Queues are local stand-ins or
+      // absent, and app code must cope — Vibe Verdict's does). State goes
+      // to tmpfs because the rootfs is read-only.
+      return `${binPrefix}wrangler dev --local --port ${INTERNAL_PORT} --ip 0.0.0.0 --persist-to /tmp/wrangler-state`;
     case 'express':
     case 'node': {
       const entry = findEntryFile(pkg, fileList);
@@ -68,47 +93,89 @@ export function startCommandFor(stack, pkg = {}, fileList = [], packageManager =
  * Build the sandbox plan for a detected stack: Dockerfile text, start
  * command, and the fixed internal port. The host port is chosen by the
  * agent and published on 127.0.0.1 only.
+ *
+ * Monorepo options (from detectRepo): appDir is the chosen app ('' = root),
+ * installDir is '' for a workspace-root install (deps/lockfile hoisted) or
+ * the app dir for a standalone conventional app. The whole repo is copied
+ * either way, so workspace sibling packages are present. Binaries resolve
+ * via PATH (app .bin first, then root .bin) — never npx, so nothing is
+ * downloaded at container start.
  */
-export function planFor(detection, pkg = {}, fileList = []) {
+export function planFor(detection, pkg = {}, fileList = [], options = {}) {
   const stack = detection?.stack ?? 'unknown';
+  const appDir = options.appDir ?? '';
+  const installDir = options.installDir ?? '';
+  const none = (blockedReason = null) => ({
+    stack, internalPort: INTERNAL_PORT, startCommand: null, buildCommand: null,
+    dockerfile: null, appDir, tmpfs: [], blockedReason,
+  });
   if (detection?.python) {
     const startCommand = pythonStartCommand(detection.python, INTERNAL_PORT);
+    const dockerfile = pythonDockerfile(detection.python, INTERNAL_PORT, appDir);
+    if (!dockerfile) return none();
     return { stack, internalPort: INTERNAL_PORT, startCommand, buildCommand: null,
-      dockerfile: pythonDockerfile(detection.python, INTERNAL_PORT),
+      dockerfile, appDir, tmpfs: [], blockedReason: null,
       services: detection.services ?? [] };
   }
-  const packageManager = detection?.packageManager ?? 'npm';
-  const hasLockfile = Boolean(detection?.hasLockfile);
-  const startCommand = startCommandFor(stack, pkg, fileList, packageManager);
-  if (!startCommand) {
-    return { stack, internalPort: INTERNAL_PORT, startCommand: null, buildCommand: null, dockerfile: null };
+  const packageManager = options.packageManager ?? detection?.packageManager ?? 'npm';
+  const hasLockfile = Boolean(options.hasLockfile ?? detection?.hasLockfile);
+  const isWorker = stack === 'cloudflare-worker';
+  if (isWorker) {
+    const deps = { ...(pkg?.dependencies ?? {}), ...(pkg?.devDependencies ?? {}) };
+    if (!Object.hasOwn(deps, 'wrangler')) {
+      return none(
+        `Cloudflare Worker app detected in ${appDir || 'the repo root'} ` +
+        `(${detection.worker?.config ?? 'wrangler config'}), but "wrangler" is not in its ` +
+        'dependencies, so the sandbox cannot run it locally. Add wrangler as a ' +
+        'devDependency to enable Worker sandbox testing; static audit + deployed ' +
+        'URL audit cover it meanwhile.');
+    }
   }
-  const needsBuild = stack === 'next' || stack === 'react-vite' || Boolean(pkg?.scripts?.build);
+  const binPrefix = appDir ? '' : './node_modules/.bin/';
+  const startCommand = startCommandFor(stack, pkg, fileList, packageManager, { binPrefix });
+  if (!startCommand) return none();
+  // A Worker's build script is usually `wrangler deploy --dry-run` or a
+  // typecheck — wrangler dev bundles it itself, so never run it here.
+  const needsBuild = !isWorker
+    && (stack === 'next' || stack === 'react-vite' || Boolean(pkg?.scripts?.build));
   const buildCommand = needsBuild && pkg?.scripts?.build
     ? runScriptCommand(packageManager, 'build')
     : needsBuild
-      ? stack === 'next'
-        ? './node_modules/.bin/next build'
-        : './node_modules/.bin/vite build'
+      ? stack === 'next' ? `${binPrefix}next build` : `${binPrefix}vite build`
       : null;
 
   const lines = [
     '# Generated by vibe-agent (Vibe Verdict Phase 2). Do not edit; regenerated per run.',
-    `FROM ${NODE_IMAGE}`,
+    `FROM ${isWorker ? WORKER_IMAGE : NODE_IMAGE}`,
     'WORKDIR /app',
-    'COPY package.json ./',
-    // Lockfiles are copied when present in the staging context; the glob
-    // keeps the build working when a repo has none.
-    'COPY package-lock.json* pnpm-lock.yaml* yarn.lock* ./',
-    `RUN ${installCommand(packageManager, hasLockfile)}`,
-    'COPY . .',
   ];
+  if (appDir) {
+    // Monorepo: copy everything first (workspace install needs every
+    // member manifest; sibling packages may be imported at build time).
+    lines.push('COPY . .');
+    lines.push(installDir
+      ? `RUN cd ${installDir} && ${installCommand(packageManager, hasLockfile)}`
+      : `RUN ${installCommand(packageManager, hasLockfile)}`);
+    lines.push(`ENV PATH=/app/${appDir}/node_modules/.bin:/app/node_modules/.bin:$PATH`);
+  } else {
+    lines.push(
+      'COPY package.json ./',
+      // Lockfiles are copied when present in the staging context; the glob
+      // keeps the build working when a repo has none.
+      'COPY package-lock.json* pnpm-lock.yaml* yarn.lock* ./',
+      `RUN ${installCommand(packageManager, hasLockfile)}`,
+      'COPY . .',
+    );
+  }
+  if (isWorker) lines.push(WORKER_BINARY_FIXUP);
+  if (appDir) lines.push(`WORKDIR /app/${appDir}`);
   if (buildCommand) lines.push(`RUN ${buildCommand}`);
   lines.push(
     'ENV NODE_ENV=production',
     `ENV PORT=${INTERNAL_PORT}`,
     'ENV HOST=0.0.0.0',
     'ENV HOME=/tmp',
+    ...(isWorker ? ['ENV WRANGLER_SEND_METRICS=false'] : []),
     `EXPOSE ${INTERNAL_PORT}`,
     // Non-root inside the container; combined with --cap-drop=ALL,
     // --read-only and no-new-privileges at run time.
@@ -122,6 +189,13 @@ export function planFor(detection, pkg = {}, fileList = []) {
     startCommand,
     buildCommand,
     dockerfile: lines.join('\n'),
+    appDir,
+    // wrangler dev writes its bundle/state under .wrangler in the app dir;
+    // the rootfs is read-only, so that one path gets a tmpfs.
+    tmpfs: isWorker ? [`/app/${appDir ? `${appDir}/` : ''}.wrangler`] : [],
+    // First wrangler/Next boot bundles the app; give health more room.
+    healthTimeoutMs: isWorker ? 120_000 : stack === 'next' ? 90_000 : 60_000,
+    blockedReason: null,
   };
 }
 
@@ -129,6 +203,8 @@ export function planFor(detection, pkg = {}, fileList = []) {
 export const DOCKERIGNORE = [
   '.git',
   'node_modules',
+  '**/node_modules',
+  '**/.wrangler',
   '.env',
   '.env.*',
   '!.env.example',

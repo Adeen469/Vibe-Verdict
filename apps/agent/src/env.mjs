@@ -32,11 +32,15 @@ export function dummyValueFor(name) {
   return 'dummy';
 }
 
-export function sandboxEnv(repoDir) {
-  const examplePath = join(repoDir, '.env.example');
-  const names = existsSync(examplePath)
-    ? parseEnvExampleNames(readFileSync(examplePath, 'utf8'))
-    : [];
+export function sandboxEnv(repoDir, appDir = null) {
+  // Root .env.example plus the chosen monorepo app's own, names only.
+  const names = [];
+  for (const dir of [repoDir, appDir].filter(Boolean)) {
+    const examplePath = join(dir, '.env.example');
+    if (!existsSync(examplePath)) continue;
+    for (const name of parseEnvExampleNames(readFileSync(examplePath, 'utf8')))
+      if (!names.includes(name)) names.push(name);
+  }
   const env = {};
   for (const name of names) env[name] = dummyValueFor(name);
   // Fixed sandbox values always win.

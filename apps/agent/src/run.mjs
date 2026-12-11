@@ -7,14 +7,15 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 // Relative import so the monorepo works before workspace linking; the
 // package.json dependency declares @vibe-verdict/adapters for packaging.
-import { DOCKERIGNORE, detectStackInDir, planFor } from '../../../packages/adapters/src/index.mjs';
+import { DOCKERIGNORE, detectRepo, planFor } from '../../../packages/adapters/src/index.mjs';
 import {
   NO_DOCKER_MESSAGE, buildDockerBuildArgs, buildDockerRunArgs,
+  cleanContainerLogs, cleanDockerBuildFailure,
   dockerStatus, execCapture, waitForHealth,
 } from './docker.mjs';
 import { sandboxEnv } from './env.mjs';
 
-const EXCLUDED_DIRS = new Set(['.git', 'node_modules', '.next', 'dist', 'build', '.turbo', '.cache']);
+const EXCLUDED_DIRS = new Set(['.git', 'node_modules', '.next', 'dist', 'build', '.turbo', '.cache', '.wrangler']);
 
 /** Paths that must never be copied into the sandbox build context. */
 export function isExcludedPath(relPath, isDirectory) {
@@ -54,6 +55,15 @@ export function stageRepo(repoDir, stagingDir) {
   walk(repoDir, '');
 }
 
+/** Clear, honest "cannot sandbox this" — reported as Blocked, not a crash. */
+export class SandboxBlockedError extends Error {
+  constructor(reason) {
+    super(reason);
+    this.name = 'SandboxBlockedError';
+    this.isBlocked = true;
+  }
+}
+
 export class NoDockerError extends Error {
   constructor() {
     super(NO_DOCKER_MESSAGE);
@@ -70,7 +80,7 @@ export class NoDockerError extends Error {
 export async function runSandbox({
   repoPath,
   hostPort = 4173,
-  healthTimeoutMs = 60_000,
+  healthTimeoutMs = null,
   checkOnly = false,
   exec = execCapture,
   fetchImpl = fetch,
@@ -85,16 +95,34 @@ export async function runSandbox({
     throw new Error('--port must be an integer between 1024 and 65535');
   }
 
-  const detection = detectStackInDir(repoDir);
-  const plan = planFor(detection, detection.pkg ?? {}, detection.fileList);
+  const repo = detectRepo(repoDir);
+  for (const line of repo.logLines) log(line);
+  if (repo.blockedReason) throw new SandboxBlockedError(repo.blockedReason);
+  const detection = repo.detection;
+  const plan = planFor(detection, detection.pkg ?? {}, detection.fileList, {
+    appDir: repo.appDir,
+    installDir: repo.installDir,
+    packageManager: repo.packageManager,
+    hasLockfile: repo.hasLockfile,
+  });
   if (!plan.dockerfile) {
+    if (plan.blockedReason) throw new SandboxBlockedError(plan.blockedReason);
     throw new Error(
       `unsupported stack (${detection.reasons.join('; ')}). ` +
-        'Supported: Node, React+Vite, Next.js, Express, Flask, Django, FastAPI.',
+        'Supported: Node, React+Vite, Next.js, Express, Cloudflare Worker ' +
+        '(wrangler), Flask, Django, FastAPI — single app or monorepo ' +
+        '(workspaces / apps/*).',
     );
   }
-  log(`Detected stack: ${plan.stack} (${detection.reasons.join('; ')})`);
+  log(`Detected stack: ${plan.stack}${repo.appDir ? ` in ${repo.appDir}` : ''} (${detection.reasons.join('; ')})`);
   log(`Start command: ${plan.startCommand}`);
+  const detail = repo.mode === 'monorepo'
+    ? `Monorepo (${repo.monorepo.type}): ran ${repo.appDir} [${plan.stack}]; ` +
+      `candidates: ${repo.monorepo.candidates.map((c) => `${c.dir} [${c.stack}]`).join(', ')}` +
+      (repo.monorepo.skipped.length
+        ? `; skipped: ${repo.monorepo.skipped.map((c) => `${c.dir} (${c.runnable ? 'lower precedence' : c.why})`).join('; ')}`
+        : '')
+    : `Single app at the repo root [${plan.stack}].`;
 
   const docker = await dockerStatus(exec);
   if (!docker.available || !docker.daemonReachable) throw new NoDockerError();
@@ -116,7 +144,10 @@ export async function runSandbox({
       { timeoutMs: 600_000 },
     );
     if (build.error || build.code !== 0) {
-      throw new Error(`docker build failed:\n${(build.stderr || build.stdout || build.error?.message || '').slice(-2000)}`);
+      // Buildkit writes progress to stderr and the error can be in either
+      // stream; clean both together so the failing step is never cut off.
+      throw new Error(cleanDockerBuildFailure(
+        `${build.stdout ?? ''}\n${build.stderr ?? ''}`.trim() || build.error?.message || ''));
     }
 
     const run = await exec(
@@ -126,23 +157,29 @@ export async function runSandbox({
         containerName,
         hostPort,
         internalPort: plan.internalPort,
-        env: sandboxEnv(repoDir),
+        env: sandboxEnv(repoDir, repo.appDir ? join(repoDir, repo.appDir) : null),
+        tmpfs: plan.tmpfs ?? [],
       }),
       { timeoutMs: 30_000 },
     );
     if (run.error || run.code !== 0) {
-      throw new Error(`docker run failed: ${(run.stderr || run.error?.message || '').slice(-1000)}`);
+      throw new Error(`Docker run failed: ${cleanContainerLogs(run.stderr || run.error?.message || '')}`);
     }
 
     try {
-      await waitForHealth(url, { timeoutMs: healthTimeoutMs, fetchImpl });
+      await waitForHealth(url, {
+        timeoutMs: healthTimeoutMs ?? plan.healthTimeoutMs ?? 60_000, fetchImpl,
+      });
     } catch (err) {
-      const logs = await exec('docker', ['logs', '--tail', '50', containerName], { timeoutMs: 10_000 });
-      const tail = `${logs.stdout}${logs.stderr}`.slice(-2000);
-      throw new Error(`${err.message}${tail ? `\n--- container logs (tail) ---\n${tail}` : ''}`);
+      const logs = await exec('docker', ['logs', '--tail', '80', containerName], { timeoutMs: 10_000 });
+      const tail = cleanContainerLogs(`${logs.stdout ?? ''}\n${logs.stderr ?? ''}`);
+      const where = repo.appDir ? ` (${repo.appDir}, ${plan.stack}, start: ${plan.startCommand})` : '';
+      throw new Error(
+        `Sandbox app did not start${where}: ${err.message}` +
+        (tail ? `\nLast container logs:\n${tail}` : '\nThe container produced no logs.'));
     }
     log(`Sandbox app is up: ${url} (127.0.0.1 only, repo: ${basename(repoDir)})`);
-    if (onReady) await onReady({ url, stack: plan.stack, hostPort });
+    if (onReady) await onReady({ url, stack: plan.stack, hostPort, appDir: repo.appDir, detail });
 
     if (!checkOnly) {
       log('Press Ctrl-C to stop and remove the sandbox.');
@@ -152,7 +189,7 @@ export async function runSandbox({
         process.once('SIGTERM', done);
       });
     }
-    return { stack: plan.stack, url, hostPort };
+    return { stack: plan.stack, url, hostPort, appDir: repo.appDir, detail };
   } finally {
     // Always clean up, including on build/health failure or Ctrl-C.
     await exec('docker', ['rm', '--force', containerName], { timeoutMs: 30_000 }).catch(() => {});

@@ -10,7 +10,7 @@ export const SANDBOX_CAPS = Object.freeze({
  * Exact `docker run` argv for the sandbox. Pure function so the security
  * caps are unit-testable without Docker installed.
  */
-export function buildDockerRunArgs({ image, containerName, hostPort, internalPort = 3000, env = {} }) {
+export function buildDockerRunArgs({ image, containerName, hostPort, internalPort = 3000, env = {}, tmpfs = [] }) {
   const args = [
     'run',
     '--detach',
@@ -27,6 +27,15 @@ export function buildDockerRunArgs({ image, containerName, hostPort, internalPor
     // Loopback only: the sandbox app is never reachable from the LAN.
     '--publish', `127.0.0.1:${hostPort}:${internalPort}`,
   ];
+  // Extra writable tmpfs paths a plan may need under the read-only rootfs
+  // (e.g. wrangler dev's .wrangler bundle dir). Absolute, boring paths only.
+  for (const path of tmpfs) {
+    if (!/^\/app\/[A-Za-z0-9._/-]+$/.test(path) || path.includes('..')) {
+      throw new Error(`invalid sandbox tmpfs path: ${path}`);
+    }
+    // mode=1777 so the non-root app user can write it (like /tmp).
+    args.push('--tmpfs', `${path}:rw,noexec,nosuid,size=256m,mode=1777`);
+  }
   for (const name of Object.keys(env).sort()) {
     args.push('--env', `${name}=${env[name]}`);
   }
@@ -102,4 +111,100 @@ export async function waitForHealth(url, { timeoutMs = 60_000, intervalMs = 500,
     `app did not respond at ${url} within ${Math.round(timeoutMs / 1000)}s` +
       (lastError ? ` (last error: ${lastError.cause?.message ?? lastError.message})` : ''),
   );
+}
+
+// --- Clean failure messages (2026-12-11) -----------------------------------
+// The first real run reported "#10 11.69 up to date, audited 6 packages…
+// npm notice New major version…" — buildkit noise with the actual error cut
+// off. These helpers extract the failing step and its real output only.
+
+const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
+const NOISE = [
+  /^npm (notice|warn)\b/i,
+  /\baudited \d+ packages?\b/i,
+  /^found 0 vulnerabilities/i,
+  /^(up to date|added \d+ packages?|changed \d+ packages?)/i,
+  /packages are looking for funding/i,
+  /^run `npm fund`/i,
+  /^(DONE|CACHED|ERROR)\b/,
+  /^=>/,
+  /^(transferring|sha256:|naming to|unpacking|resolving|load (build|metadata)|auth|library\/)/i,
+  /^\[internal\]/,
+  /^#\d+\s+\d+\.\d+s?$/,
+  /^[\s.\-_=|>]*$/,
+  /New (major )?version of npm available/i,
+  /^(Changelog|To update run):/i,
+];
+
+function meaningful(lines, maxLines = 14) {
+  const out = [];
+  for (const raw of lines) {
+    const line = raw.replace(ANSI, '').trim();
+    if (!line || NOISE.some((re) => re.test(line))) continue;
+    if (out[out.length - 1] !== line) out.push(line);
+  }
+  return out.slice(-maxLines);
+}
+
+function capText(lines, maxChars) {
+  const kept = [...lines];
+  while (kept.length > 1 && kept.join('\n').length > maxChars) kept.shift();
+  const text = kept.join('\n');
+  return text.length > maxChars ? `${text.slice(0, maxChars - 1)}…` : text;
+}
+
+/**
+ * Turn raw `docker build` output into
+ * "Docker build failed at `npm run build`:\n<real error lines>".
+ * Buildkit step prefixes/timestamps, npm notices and progress are stripped;
+ * only the failing step's output is kept when the step can be identified.
+ */
+export function cleanDockerBuildFailure(output, { maxChars = 850 } = {}) {
+  const lines = String(output ?? '').replace(ANSI, '').split(/\r?\n/);
+  let stepId = null;
+  let command = null;
+  let exitCode = null;
+  for (const line of lines) {
+    const m = line.match(/#(\d+)\s+ERROR:?\s+process "([^"]+)"/)
+      ?? line.match(/failed to solve:.*process "([^"]+)"/);
+    if (m) {
+      if (m.length === 3) { stepId = m[1]; command = m[2]; } else { command = m[1]; }
+      exitCode = line.match(/exit code:?\s*(\d+)/)?.[1] ?? exitCode;
+    }
+    const stepError = line.match(/^#(\d+)\s+ERROR\b/);
+    if (stepError && !stepId) stepId = stepError[1];
+  }
+  if (command) command = command.replace(/^\/bin\/sh -c\s+/, '').replace(/^sh -c\s+/, '').trim();
+
+  let body = [];
+  if (stepId) {
+    for (const line of lines) {
+      const m = line.match(new RegExp(`^#${stepId}\\s+(.*)$`));
+      if (!m) continue;
+      let rest = m[1].trim();
+      if (/^\[\d+\/\d+\]/.test(rest)) { // "[7/7] RUN npm run build"
+        if (!command) command = rest.replace(/^\[\d+\/\d+\]\s+(RUN|COPY|WORKDIR)\s+/, '').trim();
+        continue;
+      }
+      rest = rest.replace(/^\d+\.\d+\s+/, ''); // buildkit timestamp
+      body.push(rest);
+    }
+    body = meaningful(body);
+  }
+  if (!body.length) {
+    // No buildkit step structure (plain builder, daemon error, timeout):
+    // keep the last meaningful lines, prefixes stripped.
+    body = meaningful(lines.map((l) => l.replace(/^#\d+\s+(\d+\.\d+\s+)?/, ''))
+      .filter((l) => !/failed to solve|did not complete successfully/i.test(l)));
+  }
+  const head = command
+    ? `Docker build failed at \`${command}\`${exitCode ? ` (exit code ${exitCode})` : ''}`
+    : 'Docker build failed';
+  const text = capText(body, maxChars);
+  return text ? `${head}:\n${text}` : `${head} (no error output captured).`;
+}
+
+/** Last meaningful container log lines, ANSI/noise stripped, capped. */
+export function cleanContainerLogs(output, { maxChars = 700 } = {}) {
+  return capText(meaningful(String(output ?? '').split(/\r?\n/), 12), maxChars);
 }

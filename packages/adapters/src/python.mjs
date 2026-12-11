@@ -57,8 +57,12 @@ export function pythonStartCommand(py, port = 3000) {
   }
 }
 
-/** Dockerfile text for a Python sandbox. Non-root, no pip cache. */
-export function pythonDockerfile(py, port = 3000) {
+/**
+ * Dockerfile text for a Python sandbox. Non-root, no pip cache.
+ * appDir: monorepo subdirectory ('' = repo root). The whole repo is copied
+ * (shared code may be imported) but deps install and the app runs in appDir.
+ */
+export function pythonDockerfile(py, port = 3000, appDir = '') {
   const start = pythonStartCommand(py, port);
   if (!start) return null;
   const lines = [
@@ -68,10 +72,15 @@ export function pythonDockerfile(py, port = 3000) {
     'ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 HOME=/tmp',
     `ENV PORT=${port} HOST=0.0.0.0`,
   ];
-  if (py.hasRequirements) {
-    lines.push('COPY requirements.txt ./', 'RUN pip install --no-cache-dir -r requirements.txt');
+  if (appDir) {
+    lines.push('COPY . .', `WORKDIR /app/${appDir}`);
+    if (py.hasRequirements) lines.push('RUN pip install --no-cache-dir -r requirements.txt');
+  } else {
+    if (py.hasRequirements) {
+      lines.push('COPY requirements.txt ./', 'RUN pip install --no-cache-dir -r requirements.txt');
+    }
+    lines.push('COPY . .');
   }
-  lines.push('COPY . .');
   if (!py.hasRequirements && py.hasPyproject) lines.push('RUN pip install --no-cache-dir .');
   // Ensure the server binary exists even if the repo forgot to pin it.
   if (py.stack === 'fastapi' && !py.deps?.includes('uvicorn'))
