@@ -12,7 +12,7 @@ Repeat for `vibe-verdict-preview` if you want it there too. CLI alternative:
 `cd apps/web && npx wrangler secret put NAME --env production` (it prompts
 for the value; the value never touches chat/git).
 
-## Step 0 — D1 migrations 0002 + 0003 + 0004 (before login can work)
+## Step 0 — D1 migrations 0002 + 0003 + 0004 + 0005 (before login can work)
 Cloudflare dashboard → Storage & Databases → D1 → `vibe-verdict-db` →
 Console. Run statements ONE at a time (the console rejects multi-statement
 paste). 0002 (`apps/web/migrations/0002_auth.sql`) was applied 2026-12-10.
@@ -36,6 +36,22 @@ Then run these 5 single queries from `0004_email_password.sql`
 
 Until 0003 + 0004 are done, login returns the generic public reason
 "Login coming soon." and nothing crashes; public audit keeps working.
+
+Then run these 6 single queries from `0005_device_auth.sql`
+(device authorization flow for CLI login — `vibe-agent login`):
+
+1. `CREATE TABLE IF NOT EXISTS device_codes (device_code_hash TEXT PRIMARY KEY, user_code_hash TEXT NOT NULL UNIQUE, ip_hash TEXT NOT NULL, user_id TEXT, authorized INTEGER NOT NULL DEFAULT 0, expires_at TEXT NOT NULL, last_polled_at TEXT, polls INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);`
+2. `CREATE INDEX IF NOT EXISTS idx_device_codes_user_code ON device_codes (user_code_hash);`
+3. `CREATE INDEX IF NOT EXISTS idx_device_codes_ip_expires ON device_codes (ip_hash, expires_at);`
+4. `CREATE INDEX IF NOT EXISTS idx_device_codes_expires ON device_codes (expires_at);`
+5. `CREATE TABLE IF NOT EXISTS device_authorizations (device_code_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), authorized_at TEXT NOT NULL, expires_at TEXT NOT NULL);`
+6. `CREATE INDEX IF NOT EXISTS idx_device_auth_expires ON device_authorizations (expires_at);`
+
+Until 0005 is done, the device flow still works via the in-memory fallback
+in `src/device-auth.ts` (codes do not survive a Worker isolate restart) and
+nothing crashes. Only SHA-256 hashes are stored — the device code, user
+code and IP are never stored in plain text; codes expire after 10 minutes
+and are single-use.
 
 Account linking rules (all three: email-password + Google + GitHub, ONE
 account, no duplication): a logged-in user gets **Connect GitHub** /
@@ -85,7 +101,7 @@ AES-GCM-encrypted with `APP_SECRET`, never logged, never sent to the browser.
    GitHub logins (buttons enable automatically). Email-password also
    needs `GMAIL_USER` + `GMAIL_APP_PASSWORD` (step 3) before it enables.
 3. Add `GITHUB_PAT` (optional), `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET`
-   (widget appears on the audit form), `GMAIL_USER` + `GMAIL_APP_PASSWORD`
+   (widget appears on the login form), `GMAIL_USER` + `GMAIL_APP_PASSWORD`
    (Email-report button appears for logged-in users), `SENTRY_DSN` (optional).
 4. Only after login works end-to-end: set `AUTH_REQUIRED=true` → Deploy.
    From then, audit/pairing/history require login. To roll back, set it to

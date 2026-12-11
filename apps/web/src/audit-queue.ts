@@ -1,10 +1,10 @@
 // Optional Cloudflare Queues dispatch (AUDIT_QUEUE binding).
-// POST /api/jobs always creates the job row first (D1 or memory), then
-// tries to enqueue a dispatch message. Without the binding (or on queue
-// error) it falls back to "direct": the job simply waits in the store for
-// the local agent to claim it, exactly as before. The consumer handler
-// materializes the job if the producing isolate's memory is not shared
-// (no D1 yet), so a queued job is never lost.
+// Legacy `vibe-agent start` polling mode only: website job creation was
+// removed in the 2026-12-12 pivot (POST /api/jobs is now 410); the queue
+// consumer below still materializes queued jobs so in-flight legacy jobs
+// are never lost. Without the binding (or on queue error) dispatch falls
+// back to "direct": the job simply waits in the store for the local agent
+// to claim it.
 import type { AuditJobMessage, QueueBatchLike, QueueLike } from "./bindings";
 import { getStore, type Job } from "./store";
 import type { Env } from "./types";

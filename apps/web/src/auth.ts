@@ -627,15 +627,25 @@ export const clearSessionCookie = () => cookie(SESSION_COOKIE, "", 0);
 export const clearStateCookie = () => cookie(STATE_COOKIE, "", 0);
 
 // --- OAuth start: state + PKCE verifier in an HMAC-signed HttpOnly cookie --
-interface StatePayload { p: OAuthProvider; s: string; v: string; exp: number; link?: string }
+/** A post-login redirect target: only a same-site relative path is ever
+ *  accepted ("/authorize/device?user_code=XXXX-XXXX" etc.) — never an
+ *  absolute URL, so it cannot become an open redirect. */
+export function safeReturnTo(v: string | null | undefined): string | null {
+  if (!v || !v.startsWith("/") || v.startsWith("//") || v.includes("\\")) return null;
+  return v;
+}
+interface StatePayload { p: OAuthProvider; s: string; v: string; exp: number; link?: string; next?: string }
 export async function buildAuthorizeUrl(
   envIn: Env, provider: OAuthProvider, origin: string, linkToUserId?: string | null,
+  returnTo?: string | null,
 ): Promise<{ url: string; stateCookie: string }> {
   const env = cleanEnv(envIn);
   const { verifier, challenge } = await pkcePair();
+  const next = safeReturnTo(returnTo);
   const payload: StatePayload = {
     p: provider, s: randomHex(16), v: verifier, exp: Date.now() + 10 * 60_000,
     ...(linkToUserId ? { link: linkToUserId } : {}),
+    ...(next ? { next } : {}),
   };
   const body = base64url(new TextEncoder().encode(JSON.stringify(payload)));
   const sig = await hmacHex(env.APP_SECRET!, body);
@@ -659,7 +669,7 @@ export async function buildAuthorizeUrl(
 
 export async function verifyStateCookie(
   envIn: Env, req: Request, provider: OAuthProvider, state: string | null,
-): Promise<{ verifier: string; linkToUserId: string | null }> {
+): Promise<{ verifier: string; linkToUserId: string | null; returnTo: string | null }> {
   const env = cleanEnv(envIn);
   const raw = parseCookies(req)[STATE_COOKIE] ?? "";
   const dot = raw.lastIndexOf(".");
@@ -674,7 +684,8 @@ export async function verifyStateCookie(
   if (payload.p !== provider || payload.exp < Date.now() ||
       !timingSafeEqual(payload.s, state))
     throw new Error("OAuth state mismatch or expired");
-  return { verifier: payload.v, linkToUserId: payload.link ?? null };
+  return { verifier: payload.v, linkToUserId: payload.link ?? null,
+    returnTo: safeReturnTo(payload.next ?? null) };
 }
 
 // --- OAuth callback: code exchange + profile -------------------------------
@@ -749,13 +760,13 @@ export async function exchangeCode(
 /** Full callback: verify state, exchange, upsert user, create session. */
 export async function completeLogin(
   env: Env, req: Request, provider: OAuthProvider, fetchImpl: FetchImpl = fetch,
-): Promise<{ user: User; sessionToken: string }> {
+): Promise<{ user: User; sessionToken: string; returnTo: string | null }> {
   const url = new URL(req.url);
   const code = url.searchParams.get("code");
   if (!code) throw new LoginStageError("missing_code", "Missing authorization code");
-  let verifier: string, linkToUserId: string | null;
+  let verifier: string, linkToUserId: string | null, returnTo: string | null;
   try {
-    ({ verifier, linkToUserId } = await verifyStateCookie(
+    ({ verifier, linkToUserId, returnTo } = await verifyStateCookie(
       env, req, provider, url.searchParams.get("state")));
   } catch (e) {
     throw new LoginStageError("state_check_failed",
@@ -790,7 +801,7 @@ export async function completeLogin(
     throw new LoginStageError("session_save_failed",
       e instanceof Error ? e.message : "Could not create session");
   }
-  return { user, sessionToken };
+  return { user, sessionToken, returnTo };
 }
 
 export async function currentUser(env: Env, req: Request): Promise<User | null> {

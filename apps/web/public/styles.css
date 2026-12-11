@@ -1,5 +1,5 @@
 
-:root{--bg:#fcf9f0;--fg:#0a071f;--card:#fffdf6;--muted:#4c4763;--border:#ddd5bd;--pass:#0e8f48;--fail:#fc100d;--invalid:#d3494e;--warn:#d9a400}
+:root{--bg:#fdfcf7;--fg:#0a071f;--card:#fffefb;--muted:#4c4763;--border:#ddd5bd;--pass:#0e8f48;--fail:#fc100d;--invalid:#d3494e;--warn:#d9a400}
 [data-theme=dark]{--bg:#0a071f;--fg:#fcf9f0;--card:#171233;--muted:#c9c2e0;--border:#352c5e;--warn:#f5c542}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:Inter,system-ui,sans-serif;line-height:1.55}
 h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;line-height:1.15}
@@ -36,3 +36,16 @@ footer{color:var(--muted);font-size:.9rem}
 @media (max-width:640px){.cookie-banner{left:8px;right:8px;bottom:8px}.cookie-actions{width:100%}.cookie-actions button{flex:1}}
 
 #auth-form{flex-direction:column;align-items:stretch;max-width:480px}.auth-actions{display:flex;gap:8px;flex-wrap:wrap}
+
+/* Splash screen: full-screen overlay on first load, logo + name + tagline.
+   Auto-hides by CSS animation alone (no-JS safe: it fades out and stops
+   intercepting input); JS dismisses it earlier on click/keypress. */
+.splash{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:var(--bg);animation:splash-out .5s ease 1.7s forwards}
+.splash-inner{text-align:center;animation:splash-in .7s ease both}
+.splash-logo{color:var(--fg);background:transparent}
+.splash-name{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:2.2rem;font-weight:700;margin:12px 0 4px;line-height:1.15}
+.splash-tag{color:var(--muted);margin:0;font-size:1.05rem}
+@keyframes splash-in{from{opacity:0;transform:scale(.92) translateY(8px)}to{opacity:1;transform:scale(1) translateY(0)}}
+@keyframes splash-out{to{opacity:0;visibility:hidden}}
+.splash.dismissed{opacity:0;visibility:hidden;transition:opacity .4s ease,visibility .4s}
+@media (prefers-reduced-motion:reduce){.splash{animation-duration:.01s;animation-delay:.01s}.splash-inner{animation:none}}

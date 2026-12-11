@@ -40,6 +40,24 @@ export async function claimPairingCode(code: string, now = Date.now()): Promise<
 export async function verifyAgentToken(token: string | null): Promise<boolean> {
   return (await agentTokenOwnerMemory(token)) !== undefined;
 }
+
+/** Issue a long-lived agent token for a user (same token the pairing claim
+ *  issues, so it works with /api/agent/jobs/claim and /api/agent/whoami).
+ *  Used by the device flow after the user authorizes in a browser. The
+ *  token value is returned exactly once to the caller and never logged. */
+export async function issueAgentTokenFor(
+  env: Env, userId: string | null, now = Date.now(),
+): Promise<string> {
+  const token = randomHex(32);
+  if (!env.DB) {
+    tokenHashes.set(await sha256Hex(token), userId);
+    return token;
+  }
+  await insertWithOptionalUser(env.DB, "agent_tokens",
+    "token_hash,created_at,revoked",
+    [await sha256Hex(token), new Date(now).toISOString(), 0], userId);
+  return token;
+}
 async function agentTokenOwnerMemory(
   token: string | null): Promise<string | null | undefined> {
   if (!token || !/^[0-9a-f]{64}$/.test(token)) return undefined;

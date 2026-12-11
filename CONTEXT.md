@@ -1,6 +1,6 @@
 # Vibe Verdict — Project Context
 
-Last updated: 2026-12-10 (all-three auth session)
+Last updated: 2026-12-12 (pivot — website half)
 
 ## Kya banana hai (plan / decisions)
 
@@ -394,3 +394,143 @@ Last updated: 2026-12-10 (all-three auth session)
   (yarn v1 assumed), mid-path workspace globs (apps/*/web) not expanded
   (conventional scan still runs), only the ONE main app is sandbox-tested
   per job (others listed, not run), private-repo clone still Blocked.
+
+## Pivot 2026-12-12 (Bilal) — pushed 2026-12-12 after Bilal's approval (02:53 IST, superseding the 6am plan)
+
+Integration verified 2026-12-12 by parent: full test:all **213/213**
+(web 121, agent 43, adapters 21, test-runners 16, report 12), lint +
+typecheck pass, wrangler build dry-run pass. Agent zip rebuilt:
+**80,884 bytes, SHA-256
+aad9c8821fed779dc6ad2696f9edff2a8aec6ce00bba7d4abe625228ef47a867**
+(embedded agent-download.ts + .sha256 + landing checksum all match).
+One integration bug found + fixed: `vibe-agent audit --out-dir` crashed
+when the folder did not exist — audit.mjs now mkdir -p's it, with a
+regression test (agent 42 -> 43). Verified end-to-end from the rebuilt
+zip: `vibe-agent audit octocat/Hello-World` clones, static-audits,
+honestly reports sandbox Untested (no package.json), writes PDF (4 pages,
+pdfinfo/pdftotext: repo, Score 97/100, Ready present) + JSON. Local
+wrangler dev smoke: splash present, landing has login/audit commands,
+POST /api/audit and /api/jobs both 410 with CLI reason, /api/health ok,
+device code issuance works, /authorize/device 200. Pushed 2026-12-12
+after Bilal's explicit approval in chat ("ok to you push mar de GitHub
+pe", 02:53 IST). He must still run migration 0005 (6 single D1 queries)
+before device login works durably, then live-test: download without login,
+`vibe-agent login` -> authorize -> `vibe-agent audit` on a real repo
+(Docker) + PDF, private repo after connecting GitHub.
+
+## Pivot 2026-12-12 (Bilal) — website half DONE (pushed 2026-12-12 with the CLI half)
+
+Website becomes mainly the agent download place; user gives GitHub repo
+only, never a deployed URL; all testing in the CLI agent; download WITHOUT
+login; login/auth from CLI via website (device flow, like `gh auth login`);
+security first; UI improved + splash screen; theme same but cream slightly
+lighter (#fcf9f0 -> #fdfcf7, card #fffdf6 -> #fffefb); logo design UNCHANGED
+(exact existing logo.svg, theme-aware `<use>` as before).
+
+- Landing (public/index.html + app.js + styles.css): URL-audit form, repo-
+  audit form, sandbox-job form and audit tabs REMOVED. Kept: splash screen
+  (full-screen overlay, exact logo + "Vibe Verdict" + "Audit before you
+  launch", fade/scale animation, auto-dismiss ~1.7s, click/keypress dismiss,
+  prefers-reduced-motion respected, CSS animation hides it with no JS, no
+  layout shift), hero, agent download (no login; CMD commands incl.
+  `vibe-agent.cmd login` + `vibe-agent.cmd audit owner/repo`), how-it-works
+  (download -> login -> audit -> terminal report + PDF), honest limits,
+  footer, navbar (logo, Download/How it works, login/user area, theme
+  toggle), cookie banner unchanged, Privacy/Terms pages untouched, login
+  card kept (needed for device authorize). Pairing section kept but labelled
+  "older polling mode (vibe-agent start)". Turnstile moved onto the login
+  form. app.js: audit/sandbox handlers + report rendering/PDF/AI-prompt
+  code deleted; config/login/pair/turnstile kept. After email login, a
+  `?next=` param (same-site relative only) redirects there — used by the
+  device-authorize page.
+- Server (apps/web/src/index.ts + new src/device-auth.ts, reuse auth.ts +
+  agent-pairing.ts patterns): POST /api/audit -> 410 Gone
+  {error, reason: "Website audits were removed — run the audit in the CLI
+  agent: vibe-agent audit owner/repo"}; POST /api/jobs -> 410 same style.
+  GET /api/jobs/:id, /api/agent/jobs/claim, /progress, /result KEPT for the
+  legacy `vibe-agent start` polling mode (documented legacy). Audit modules
+  src/url-audit.ts + src/repo-audit.ts NOT deleted — reference
+  implementation for CLI reuse, just no longer invoked by the website.
+- Device flow (src/device-auth.ts): POST /api/auth/device/code ->
+  {device_code (64-hex, returned once), user_code XXXX-XXXX (unambiguous
+  alphabet, no 0/O/1/I/L), verification_uri
+  {origin}/authorize/device, verification_uri_complete (with user_code),
+  expires_in 600, interval 5}. Only SHA-256 hashes stored (device code,
+  user code, IP); 10-min expiry; max 5 pending codes/IP; per-IP rate limit.
+  GET /authorize/device serves the authorize page (CSP-safe, logic in
+  public/device-authorize.js): logged-out users see Google/GitHub login
+  buttons (OAuth `?next=` returns them here after login — buildAuthorizeUrl
+  / completeLogin now carry a validated same-site returnTo) + email-login
+  link via home page `?next=`; logged-in users see the code form.
+  POST /api/auth/device/authorize {user_code} (logged-in only, rate-
+  limited) consumes the pending code and stores an authorization record
+  keyed by device-code hash. POST /api/auth/device/token
+  {device_code, grant_type:"device_code"} polls: authorization_pending /
+  slow_down (polling faster than 5s; own 30/min/IP bucket so legit polling
+  is not throttled) / invalid_grant, else {agent_token, token_type:"Bearer"}
+  — same issuance as pairing (agent-pairing.ts issueAgentTokenFor), so the
+  token works with /api/agent/jobs/claim + /api/agent/whoami; single-use
+  (second exchange is invalid_grant). Device code / agent token never
+  logged, never returned after issuance. GET /api/agent/github-token
+  (Bearer agent token, rate-limited) -> {token} 200 when the token owner
+  has a linked GitHub identity with a stored token (reuse
+  githubTokenFor), else 404 "No GitHub account linked", 401 without a valid
+  token. Migration apps/web/migrations/0005_device_auth.sql (device_codes +
+  device_authorizations, 6 single D1 queries in docs/SECRETS.md); until
+  applied, in-memory fallback (codes do not survive isolate restart), never
+  crashes.
+- Tests: 121/121 pass (baseline 108; +13 new in
+  apps/web/test/device-auth.test.ts: landing/splash/cream/download-no-login,
+  device issuance shape + hash-only D1 binds, authorize login/wrong-code,
+  full pending->authorize->token->single-use flow, invalid_grant, slow_down
+  + expiry (fake now), user-code normalization, github-token 401/404/200).
+  Updated: phase6, account-linking, store, cloudflare, email-auth,
+  sandbox-jobs tests (410 assertions; legacy job flow now seeds the store
+  directly). tsc --noEmit + node --check (app.js/device-authorize.js/
+  theme.js/cookies.js) pass. Live smoke via wrangler dev: landing 200 with
+  splash, /api/audit + /api/jobs 410, device code 200, /authorize/device
+  200.
+- Docs: CONTEXT.md (this section), README.md, docs/SECRETS.md (0005
+  queries + Turnstile now on login form). Logo untouched. Pushed
+  2026-12-12 with the CLI half after Bilal's approval.
+- Bilal must still: run migration 0005 (6 single queries, D1 console) for
+  durable device codes, redeploy the Worker, then live-test: download zip
+  without login, `vibe-agent.cmd login` (after CLI implements it) ->
+  authorize in browser -> agent token works; verify splash shows then
+  hides; confirm /api/audit returns 410. Pending from before (unchanged):
+  real Docker verification, agent release publish, CI workflow manual
+  create, teammates Access emails, grievance contact.
+
+- CLI pivot (2026-12-12, Bilal): all testing happens in the CLI agent;
+  website URL audits removed (server returns 410), website is mainly the
+  agent-download + login/authorize place. CLI half implemented locally,
+  NOT pushed (working tree ahead of stale HEAD 28626eb):
+  `vibe-agent login` (device flow, src/device-login.mjs — code/token poll
+  every 5s, respects interval + slow_down, token stored 0600, never
+  printed/logged/returned; `logout` deletes local token only, no server
+  logout endpoint; `whoami` via GET /api/agent/whoami which answers
+  {ok:true, agent:true}), `vibe-agent audit <owner/repo>`
+  (src/audit.mjs — depth-1 clone, static audit ported from
+  apps/web/src/repo-audit.ts, shared sandbox+runners path refactored out
+  of start.mjs into runSandboxAudit/defaultSandboxRunners, terminal
+  paragraphs+tables+AI fix prompt, styled PDF + JSON saved as
+  vibe-verdict-report-<owner>-<repo>-<YYYY-MM-DD>.pdf/.json with re-test
+  comparison). Scoring is a plain-JS port of apps/web/src/scoring.ts
+  (src/scoring.mjs, same deductions/verdicts; web weights kept, sandbox
+  categories added). Private repos retry the clone with GET
+  /api/agent/github-token, token in memory only, cleared after the clone;
+  without login+linked GitHub they report Blocked+reason. Server contract
+  verified against sibling's apps/web/src/device-auth.ts + index.ts in the
+  working tree (device code/token/github-token/whoami all match; token
+  errors are HTTP 400 {error}; slow_down carries interval; no
+  expired_token/access_denied errors exist server-side — invalid_grant
+  covers expiry). `start` is legacy (website no longer creates jobs, 410).
+  Tests: agent 42/42, report 12/12, web 121/121, adapters 21, test-runners
+  16 (npm run test:all green); lint + typecheck green. Real CLI E2E on
+  octocat/Hello-World (no Docker in VM): cloned, static audit, honest
+  sandbox Untested, PDF 4 pages A4 verified with pdfinfo/pdftotext
+  (score 97 Ready). Agent zip rebuilt 2026-12-12 (80,884 bytes, SHA-256
+  aad9c8821fed779dc6ad2696f9edff2a8aec6ce00bba7d4abe625228ef47a867).
+  Pushed 2026-12-12 after Bilal's approval. Live device-login against
+  production NOT yet verified. Still for Bilal on his machine: real Docker
+  audit, real login, real repo audit + PDF.

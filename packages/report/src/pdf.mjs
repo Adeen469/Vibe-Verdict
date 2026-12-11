@@ -163,3 +163,253 @@ export function generatePdf(input = {}) {
   pdf += `trailer\n<< /Size ${count + 1} /Root 1 0 R /Info 4 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
   return new TextEncoder().encode(pdf);
 }
+
+// ---------------------------------------------------------------------------
+// Styled report PDF (CLI audit): A4, brand header, verdict badge, category
+// sections, findings as real tables, AI fix-prompt section, "Page X of Y"
+// footer on every page. Dependency-free, same ASCII-only/xref-exact
+// construction as generatePdf above. Brand colors:
+//   cream #fdfcf7, dark #0a071f, pass #0e8f48, fail #fc100d,
+//   invalid #d3494e, warn #d9a400.
+// ---------------------------------------------------------------------------
+
+import { generateFixPrompts } from "./fix-prompt.mjs";
+
+const RGB = {
+  cream: [253, 252, 247],
+  dark: [10, 7, 31],
+  muted: [96, 94, 110],
+  line: [214, 212, 204],
+  headerBg: [10, 7, 31],
+  pass: [14, 143, 72],
+  fail: [252, 16, 13],
+  invalid: [211, 73, 78],
+  warn: [217, 164, 0],
+  white: [255, 255, 255],
+};
+const rgb = (c) => c.map((n) => (n / 255).toFixed(3)).join(" ");
+const SEVERITY_COLOR = {
+  critical: RGB.invalid, high: RGB.fail, medium: RGB.warn,
+  low: RGB.muted, pass: RGB.pass, untested: RGB.muted,
+};
+const VERDICT_COLOR = {
+  Ready: RGB.pass, "Needs Work": RGB.warn, "Do Not Launch": RGB.fail, Blocked: RGB.invalid,
+};
+
+function styledAssemblePdf(pageStreams, title) {
+  // Objects: 1 Catalog, 2 Pages, 3 Helvetica, 4 Helvetica-Bold, 5 Info,
+  // then per page (Page, Contents) pairs.
+  const objects = [];
+  const pageIds = pageStreams.map((_, i) => 6 + i * 2);
+  objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
+  objects[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageStreams.length} >>`;
+  objects[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+  objects[4] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
+  objects[5] = `<< /Title (${escapePdfText(title)}) /Producer (Vibe Verdict) >>`;
+  pageStreams.forEach((stream, i) => {
+    const pageId = pageIds[i];
+    const contentId = pageId + 1;
+    objects[pageId] =
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE.width} ${PAGE.height}] ` +
+      `/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentId} 0 R >>`;
+    objects[contentId] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`;
+  });
+  let pdf = "%PDF-1.4\n";
+  const offsets = [];
+  const count = objects.length - 1;
+  for (let id = 1; id <= count; id++) {
+    offsets[id] = pdf.length;
+    pdf += `${id} 0 obj\n${objects[id]}\nendobj\n`;
+  }
+  const xrefAt = pdf.length;
+  pdf += `xref\n0 ${count + 1}\n0000000000 65535 f \n`;
+  for (let id = 1; id <= count; id++) {
+    pdf += `${String(offsets[id]).padStart(10, "0")} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${count + 1} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
+  return new TextEncoder().encode(pdf);
+}
+
+/** Approx. max chars of Helvetica at `size` pt across `width` pt. */
+function charsFor(width, size) {
+  return Math.max(8, Math.floor(width / (size * 0.52)));
+}
+
+/**
+ * Styled PDF for a full audit report object.
+ * @param {object} report {target, score, verdict, categories, findings,
+ *   limits, generatedAt, stack?, comparison?}
+ * @returns {Uint8Array} valid PDF 1.4 bytes
+ */
+export function generateStyledPdf(report = {}) {
+  const W = PAGE.width;
+  const H = PAGE.height;
+  const M = 40; // margin
+  const CONTENT_W = W - M * 2;
+  const FOOTER_Y = 30;
+  const pages = [];
+  let ops = [];
+  let y;
+
+  const text = (x, yy, str, size = 10, { bold = false, color = RGB.dark } = {}) => {
+    ops.push("BT", `${rgb(color)} rg`, `/F${bold ? 2 : 1} ${size} Tf`, `${x} ${yy} Td`, `(${escapePdfText(str)}) Tj`, "ET");
+  };
+  const rect = (x, yy, w, h, color) => {
+    ops.push(`${rgb(color)} rg`, `${x} ${yy} ${w} ${h} re f`);
+  };
+  const hline = (yy, color = RGB.line, width = 0.7) => {
+    ops.push(`${rgb(color)} RG`, `${width} w`, `${M} ${yy} m ${W - M} ${yy} l S`);
+  };
+  const newPage = () => {
+    if (ops.length) pages.push(ops);
+    ops = [];
+    rect(0, 0, W, H, RGB.cream);
+    y = H - M;
+  };
+  const para = (str, size = 10, { color = RGB.dark, leading = null, indent = 0 } = {}) => {
+    const lead = leading ?? Math.round(size * 1.4);
+    for (const line of wrapText(str, charsFor(CONTENT_W - indent, size))) {
+      if (y - lead < FOOTER_Y + 18) newPage();
+      y -= lead;
+      text(M + indent, y, line, size, { color });
+    }
+  };
+  const ensure = (needed) => {
+    if (y - needed < FOOTER_Y + 18) newPage();
+  };
+
+  newPage();
+
+  // ---- Brand header (first page) ----
+  text(M, y - 6, "Vibe Verdict", 22, { bold: true });
+  y -= 34;
+  text(M, y, `Audit report — ${report.target ?? "repo"}`, 12, { color: RGB.muted });
+  y -= 18;
+  text(M, y, `Generated: ${report.generatedAt ?? new Date().toISOString()}${report.stack ? `  |  Stack: ${report.stack}` : ""}`, 10, { color: RGB.muted });
+  y -= 30;
+  const verdict = report.verdict ?? "Needs Work";
+  const scoreText = typeof report.score === "number" ? `Score: ${report.score}/100` : "Score: —";
+  text(M, y, scoreText, 15, { bold: true });
+  const badgeW = 18 + verdict.length * 8;
+  rect(M + 170, y - 4, badgeW, 22, VERDICT_COLOR[verdict] ?? RGB.warn);
+  text(M + 179, y + 3, verdict, 11, { bold: true, color: RGB.white });
+  y -= 14;
+  hline(y);
+  y -= 22;
+
+  // ---- Category sections ----
+  const categories = report.categories ?? [];
+  const findings = report.findings ?? [];
+  if (categories.length) {
+    text(M, y, "Category scores", 14, { bold: true });
+    y -= 20;
+    for (const c of categories) {
+      ensure(46);
+      text(M, y, `${c.name} — ${c.score}/100`, 12, { bold: true });
+      y -= 16;
+      const catFindings = findings.filter((f) => f.category === c.name);
+      const counts = {};
+      for (const f of catFindings) counts[f.severity] = (counts[f.severity] ?? 0) + 1;
+      const parts = ["critical", "high", "medium", "low", "pass", "untested"]
+        .filter((s) => counts[s]).map((s) => `${counts[s]} ${s}`);
+      const summary = parts.length
+        ? `${parts.join(", ")}.`
+        : "No findings recorded in this category.";
+      para(summary, 10, { color: RGB.muted });
+      y -= 22;
+    }
+    y -= 16;
+  }
+
+  // ---- Findings table ----
+  if (findings.length) {
+    ensure(60);
+    text(M, y, `Findings (${findings.length})`, 14, { bold: true });
+    y -= 20;
+    const COLS = [
+      { key: "severity", title: "Severity", w: 62 },
+      { key: "title", title: "Issue", w: 168 },
+      { key: "evidence", title: "Evidence", w: 142 },
+      { key: "fix", title: "Fix", w: 143 },
+    ];
+    const drawTableHeader = () => {
+      rect(M, y - 14, CONTENT_W, 18, RGB.headerBg);
+      let x = M + 6;
+      for (const c of COLS) {
+        text(x, y - 9, c.title, 9, { bold: true, color: RGB.white });
+        x += c.w;
+      }
+      y -= 18;
+    };
+    const order = { critical: 0, high: 1, medium: 2, low: 3, untested: 4, pass: 5 };
+    const sorted = [...findings].sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9));
+    drawTableHeader();
+    for (const f of sorted) {
+      const cells = COLS.map((c) =>
+        wrapText(String(f[c.key] ?? ""), charsFor(c.w - 10, 9)));
+      const rowH = Math.max(...cells.map((c) => c.length)) * 12 + 8;
+      if (y - rowH < FOOTER_Y + 18) {
+        newPage();
+        text(M, y, "Findings (continued)", 12, { bold: true });
+        y -= 20;
+        drawTableHeader();
+      }
+      let x = M + 6;
+      cells.forEach((cellLines, j) => {
+        cellLines.forEach((line, k) => {
+          text(x, y - 10 - k * 12, line, 9, {
+            color: COLS[j].key === "severity" ? (SEVERITY_COLOR[f.severity] ?? RGB.dark) : RGB.dark,
+            bold: COLS[j].key === "severity",
+          });
+        });
+        x += COLS[j].w;
+      });
+      y -= rowH;
+      hline(y + 2);
+    }
+    y -= 14;
+  }
+
+  // ---- Limits / untested scope ----
+  if (report.limits?.length) {
+    ensure(40);
+    text(M, y, "Limits / untested scope", 14, { bold: true });
+    y -= 18;
+    for (const l of report.limits) para(`- ${l}`, 10, { color: RGB.muted });
+    y -= 16;
+  }
+
+  // ---- Re-test comparison ----
+  if (report.comparison?.summary) {
+    ensure(40);
+    text(M, y, "Re-test comparison", 14, { bold: true });
+    y -= 18;
+    para(report.comparison.summary, 10);
+    y -= 16;
+  }
+
+  // ---- AI fix prompt ----
+  ensure(40);
+  text(M, y, "AI fix prompt", 14, { bold: true });
+  y -= 18;
+  para("Paste one section at a time into your AI coding tool, fix, then re-run the audit.", 10, { color: RGB.muted });
+  y -= 4;
+  para(generateFixPrompts(findings, { target: report.target, stack: report.stack }), 9.5);
+  y -= 8;
+
+  pages.push(ops);
+
+  // ---- Footer on every page (needs the total page count first) ----
+  const total = pages.length;
+  const streams = pages.map((pageOps, i) => {
+    const footer = [
+      `${rgb(RGB.line)} RG`, "0.7 w", `${M} ${FOOTER_Y + 14} m ${W - M} ${FOOTER_Y + 14} l S`,
+      "BT", `${rgb(RGB.muted)} rg`, "/F1 9 Tf",
+      `${M} ${FOOTER_Y} Td`, "(Vibe Verdict - private report) Tj", "ET",
+      "BT", `${rgb(RGB.muted)} rg`, "/F1 9 Tf",
+      `${W - M - 70} ${FOOTER_Y} Td`, `(Page ${i + 1} of ${total}) Tj`, "ET",
+    ];
+    return [...pageOps, ...footer].join("\n");
+  });
+  return styledAssemblePdf(streams, `Vibe Verdict - ${report.target ?? "Audit Report"}`);
+}

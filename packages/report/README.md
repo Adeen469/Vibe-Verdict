@@ -20,6 +20,12 @@ Input findings use the Phase 1 shape `{category, severity, title, evidence, fix}
   bytes (client-side, no deps): Helvetica/A4, wrapping, pagination, proper
   literal-string escaping, non-WinAnsi transliteration, exact xref offsets.
   `formatReportText(report)` is the shared plain-text rendering (PDF/email).
+  `generateStyledPdf(report)` → the CLI audit PDF: brand header
+  (Vibe Verdict, repo, date, score + verdict badge in brand colours on
+  cream #fdfcf7), per-category sections with scores, findings as real
+  tables (severity/issue/evidence/fix, shaded header, wrapped cells, row
+  separators, header repeated on later pages), limits, re-test comparison,
+  AI fix-prompt section, and a "Page X of Y" footer on every page.
 
 ## Tests
 

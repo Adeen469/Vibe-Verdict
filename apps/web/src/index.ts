@@ -1,25 +1,28 @@
-import { auditRepo, parseRepo } from "./repo-audit";
-import { auditUrl } from "./url-audit";
 import { checkRateLimit } from "./rate-limit";
-import { enqueueAuditJob, handleQueueBatch } from "./audit-queue";
+import { handleQueueBatch } from "./audit-queue";
 import { deleteArtifact, getArtifact, putArtifact } from "./artifacts";
 import type { QueueBatchLike } from "./bindings";
 import { agentTokenOwnerFor, claimPairingCodeFor, issuePairingCodeFor, verifyAgentTokenFor } from "./agent-pairing";
 import {
   AuthConflict, AuthUnavailable, LoginStageError, EmailNotVerified, GENERIC_AUTH_MESSAGE,
   InvalidCredentials, authConfig, buildAuthorizeUrl, clearSessionCookie,
-  clearStateCookie, completeLogin, currentUser, forgotPassword, githubTokenFor,
-  loginEmail, logout, providerEnabled, publicUser, resendVerification,
-  resetPassword, sessionCookie, setPasswordForUser, signupEmail,
+  clearStateCookie, completeLogin, currentUser, forgotPassword, getAuthStore,
+  githubTokenFor, loginEmail, logout, providerEnabled, publicUser, resendVerification,
+  resetPassword, safeReturnTo, sessionCookie, setPasswordForUser, signupEmail,
   verifyEmailToken, type OAuthProvider,
 } from "./auth";
+import {
+  DEVICE_POLL_INTERVAL_SEC, TooManyDeviceCodes, allowDeviceTokenPoll,
+  authorizeDeviceCodeFor, deviceAuthorizePage, issueAgentTokenForDevice,
+  issueDeviceCodeFor, pollDeviceTokenFor,
+} from "./device-auth";
 import { sha256Hex } from "./crypto-util";
 import { emailConfig, reportEmailText, sendEmail } from "./email";
 import { captureError, parseDsn } from "./sentry";
 import { cleanTurnstileValue, turnstileEnabled, verifyTurnstile } from "./turnstile";
 import { AGENT_ZIP_BASE64, AGENT_ZIP_SHA256, AGENT_ZIP_SIZE } from "./agent-download";
 import type { Env } from "./types";
-import { RETENTION_MS, getStore, newId } from "./store";
+import { getStore } from "./store";
 
 const SECURITY_HEADERS: Record<string, string> = {
   "content-security-policy":
@@ -137,7 +140,8 @@ export default {
       if (!providerEnabled(env, provider))
         return json({ error: "Login disabled", reason: authConfig(env).reason }, 503);
       const { url: authorizeUrl, stateCookie } =
-        await buildAuthorizeUrl(env, provider, url.origin);
+        await buildAuthorizeUrl(env, provider, url.origin, null,
+          safeReturnTo(url.searchParams.get("next")));
       return withHeaders(new Response(null, { status: 302, headers: {
         location: authorizeUrl, "set-cookie": stateCookie,
         "cache-control": "no-store" } }));
@@ -152,7 +156,8 @@ export default {
         return json({ error: "Login required",
           reason: "Log in first, then connect the other account to the same Vibe Verdict account." }, 401);
       const { url: authorizeUrl, stateCookie } =
-        await buildAuthorizeUrl(env, provider, url.origin, user.id);
+        await buildAuthorizeUrl(env, provider, url.origin, user.id,
+          safeReturnTo(url.searchParams.get("next")));
       return withHeaders(new Response(null, { status: 302, headers: {
         location: authorizeUrl, "set-cookie": stateCookie,
         "cache-control": "no-store" } }));
@@ -163,8 +168,8 @@ export default {
       if (!providerEnabled(env, provider))
         return json({ error: "Login disabled", reason: authConfig(env).reason }, 503);
       try {
-        const { sessionToken } = await completeLogin(env, req, provider);
-        const h = new Headers({ location: "/?login=ok", "cache-control": "no-store" });
+        const { sessionToken, returnTo } = await completeLogin(env, req, provider);
+        const h = new Headers({ location: returnTo ?? "/?login=ok", "cache-control": "no-store" });
         h.append("set-cookie", sessionCookie(sessionToken));
         h.append("set-cookie", clearStateCookie());
         return withHeaders(new Response(null, { status: 302, headers: h }));
@@ -291,52 +296,95 @@ export default {
       }
     }
 
+    // Pivot (2026-12-12): website audits were removed. All testing runs in
+    // the CLI agent; the website is the download + login place. The audit
+    // modules (src/url-audit.ts, src/repo-audit.ts) stay as the reference
+    // implementation for the CLI — they are just no longer invoked here.
     if (url.pathname === "/api/audit") {
-      if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+      return json({
+        error: "Website audits were removed",
+        reason: "Website audits were removed — run the audit in the CLI agent: vibe-agent audit owner/repo",
+      }, 410);
+    }
+
+    // --- Device authorization flow (CLI login, RFC 8628-style) -------------
+    if (url.pathname === "/api/auth/device/code" && req.method === "POST") {
+      const ip = req.headers.get("cf-connecting-ip") ?? "local";
+      const gate = await checkRateLimit(env, `device-code:${ip}`);
+      if (!gate.ok)
+        return json({ error: "Too many attempts. Try again later." }, 429,
+          { "retry-after": String(gate.retryAfterSec) });
+      try {
+        return json(await issueDeviceCodeFor(env, url.origin, ip));
+      } catch (e) {
+        if (e instanceof TooManyDeviceCodes)
+          return json({ error: e.message }, 429);
+        await captureError(env, e, "device-code");
+        return json({ error: "Could not issue a login code" }, 502);
+      }
+    }
+    if (url.pathname === "/authorize/device" && req.method === "GET") {
+      return withHeaders(new Response(deviceAuthorizePage(), {
+        headers: { "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store" } }));
+    }
+    if (url.pathname === "/api/auth/device/authorize" && req.method === "POST") {
+      if (!/^application\/json\s*(;|$)/i.test(req.headers.get("content-type") ?? ""))
+        return json({ error: "Content-Type must be application/json" }, 415);
+      const origin = req.headers.get("origin");
+      if (origin && origin !== url.origin)
+        return json({ error: "Forbidden" }, 403);
+      const user = await currentUser(env, req);
+      if (!user)
+        return json({ error: "Login required",
+          reason: "Log in first, then enter the code your agent showed you." }, 401);
+      const ip = req.headers.get("cf-connecting-ip") ?? "local";
+      const gate = await checkRateLimit(env, `device-authorize:${ip}`);
+      if (!gate.ok)
+        return json({ error: "Too many attempts. Try again later." }, 429,
+          { "retry-after": String(gate.retryAfterSec) });
+      try {
+        const buf = await req.arrayBuffer();
+        if (buf.byteLength > 1024) throw new Error("too large");
+        const body = JSON.parse(new TextDecoder().decode(buf)) as { user_code?: unknown };
+        const ok = await authorizeDeviceCodeFor(env, body.user_code, user.id);
+        return ok
+          ? json({ ok: true,
+              message: "Device authorized. You can close this page — your agent will pick up the login." })
+          : json({ error: "That code is invalid, expired, or already used." }, 400);
+      } catch (e) {
+        if (e instanceof Error && /too large/.test(e.message))
+          return json({ error: "Invalid request" }, 400);
+        await captureError(env, e, "device-authorize");
+        return json({ error: "Could not authorize this device" }, 502);
+      }
+    }
+    if (url.pathname === "/api/auth/device/token" && req.method === "POST") {
       if (!/^application\/json\s*(;|$)/i.test(req.headers.get("content-type") ?? ""))
         return json({ error: "Content-Type must be application/json" }, 415);
       const ip = req.headers.get("cf-connecting-ip") ?? "local";
-      const gate = await checkRateLimit(env, ip);
-      if (!gate.ok)
-        return json({ error: "Rate limit exceeded" }, 429, { "retry-after": String(gate.retryAfterSec) });
-      let parsed: ReturnType<typeof parseAuditRequest>;
+      if (!allowDeviceTokenPoll(ip))
+        return json({ error: "slow_down", interval: DEVICE_POLL_INTERVAL_SEC }, 400);
       try {
         const buf = await req.arrayBuffer();
-        if (buf.byteLength > 4096) throw new Error("Request body too large");
-        const text = new TextDecoder().decode(buf);
-        parsed = parseAuditRequest(JSON.parse(text));
-      } catch (e) {
-        return json({ error: e instanceof Error ? e.message : "Invalid request" }, 400);
-      }
-      const user = await currentUser(env, req);
-      if (authConfig(env).required && !user)
-        return json({ error: "Login required",
-          reason: authConfig(env).reason ??
-            "Registration is compulsory — log in first." }, 401);
-      const ts = await verifyTurnstile(env, parsed.turnstileToken, ip);
-      if (!ts.ok) return json({ error: ts.reason ?? "Turnstile verification failed",
-          ...(ts.code ? { code: ts.code } : {}) }, 403);
-      try {
-        const report = parsed.kind === "url"
-          ? await auditUrl(parsed.target)
-          : await auditRepo(parsed.target, env,
-              { githubToken: await githubTokenFor(env, user) });
-        const now = new Date();
-        const historyId = newId();
-        await getStore(env).saveHistory({
-          id: historyId, userId: user?.id ?? null,
-          kind: parsed.kind, target: parsed.target,
-          score: report.score, verdict: report.verdict, report,
-          createdAt: now.toISOString(),
-          expiresAt: new Date(now.getTime() + RETENTION_MS).toISOString(),
-        }).catch(() => {}); // history failure must not fail the audit
-        return json({ ...report, historyId });
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : "Audit failed";
-        const clientError = /^(Invalid URL|Only |URLs with|That host|Private\/|Numeric|A public|Enter a|Repo not found)/.test(msg);
-        // Never leak raw platform errors (e.g. subrequest limits) to clients.
-        if (!clientError) await captureError(env, e, "audit");
-        return json({ error: clientError ? msg : "Audit could not be completed" }, clientError ? 400 : 502);
+        if (buf.byteLength > 1024) throw new Error("too large");
+        const body = JSON.parse(new TextDecoder().decode(buf)) as
+          { device_code?: unknown; grant_type?: unknown };
+        if (body.grant_type !== undefined && body.grant_type !== "device_code")
+          return json({ error: "invalid_grant" }, 400);
+        const poll = await pollDeviceTokenFor(env, body.device_code);
+        if (poll.status === "pending")
+          return json({ error: "authorization_pending" }, 400);
+        if (poll.status === "slow_down")
+          return json({ error: "slow_down", interval: DEVICE_POLL_INTERVAL_SEC }, 400);
+        if (poll.status === "invalid")
+          return json({ error: "invalid_grant" }, 400);
+        // Authorized: issue the agent token (same issuance as pairing).
+        // The device code / agent token are never logged.
+        const agentToken = await issueAgentTokenForDevice(env, poll.userId);
+        return json({ agent_token: agentToken, token_type: "Bearer" });
+      } catch {
+        return json({ error: "invalid_grant" }, 400);
       }
     }
     if (url.pathname === "/api/agent/pair/code" && req.method === "POST") {
@@ -371,41 +419,36 @@ export default {
       const auth = req.headers.get("authorization") ?? "";
       return agentTokenOwnerFor(env, auth.startsWith("Bearer ") ? auth.slice(7) : null);
     };
+    // The user's OWN agent fetches the GitHub token linked to its account so
+    // it can clone private repos. Sent only over TLS to the authenticated
+    // agent, never logged, rate-limited; 404 when no GitHub is linked.
+    if (url.pathname === "/api/agent/github-token" && req.method === "GET") {
+      const ip = req.headers.get("cf-connecting-ip") ?? "local";
+      if (!(await checkRateLimit(env, `github-token:${ip}`)).ok)
+        return json({ error: "Rate limit exceeded" }, 429);
+      const owner = await agentOwner();
+      if (owner === undefined) return json({ error: "Unauthorized" }, 401);
+      if (owner === null) return json({ error: "No GitHub account linked" }, 404);
+      let user = null;
+      try { user = await getAuthStore(env).userById(owner); } catch { user = null; }
+      const token = await githubTokenFor(env, user);
+      if (!token) return json({ error: "No GitHub account linked" }, 404);
+      return json({ token });
+    }
     const readJson = async (max: number) => {
       const buf = await req.arrayBuffer();
       if (buf.byteLength > max) throw new Error("Request body too large");
       return JSON.parse(new TextDecoder().decode(buf)) as Record<string, unknown>;
     };
+    // Pivot (2026-12-12): website-created sandbox jobs were removed with
+    // website audits. The CLI agent creates and runs audits itself;
+    // claim/progress/result below stay for the legacy `vibe-agent start`
+    // polling mode only.
     if (url.pathname === "/api/jobs" && req.method === "POST") {
-      const ip = req.headers.get("cf-connecting-ip") ?? "local";
-      if (!(await checkRateLimit(env, ip)).ok) return json({ error: "Rate limit exceeded" }, 429);
-      const jobUser = await currentUser(env, req);
-      const a = authConfig(env);
-      // Sandbox jobs are owner-bound to the paired agent: login required
-      // whenever login is enabled (production), Turnstile like audits.
-      if ((a.required || a.google || a.github || a.emailPassword) && !jobUser)
-        return json({ error: "Login required",
-          reason: "Log in first, pair your agent, then start the sandbox audit." }, 401);
-      try {
-        const parsed = parseAuditRequest(await readJson(4096));
-        if (parsed.kind !== "repo")
-          return json({ error: "Sandbox audit needs a GitHub repo (owner/repo)" }, 400);
-        const { owner, repo } = parseRepo(parsed.target);
-        const ts = await verifyTurnstile(env, parsed.turnstileToken, ip);
-        if (!ts.ok) return json({ error: ts.reason ?? "Turnstile verification failed",
-            ...(ts.code ? { code: ts.code } : {}) }, 403);
-        const job = { id: newId(), kind: "repo", target: `${owner}/${repo}`,
-          userId: jobUser?.id ?? null,
-          status: "queued" as const, result: null, createdAt: new Date().toISOString(),
-          claimedAt: null, finishedAt: null };
-        await store.createJob(job);
-        const dispatch = await enqueueAuditJob(env, job);
-        return json({ id: job.id, status: job.status, target: job.target, dispatch }, 202);
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : "Invalid request";
-        const client = /^(Only |kind must|target must|turnstileToken|Enter a|Body must|Request body)/.test(msg);
-        return json({ error: client ? msg : "Could not create job" }, client ? 400 : 502);
-      }
+      return json({
+        error: "Website-created sandbox jobs were removed",
+        reason: "Website-created sandbox jobs were removed — run the audit in the CLI agent: vibe-agent audit owner/repo",
+      }, 410);
     }
     if (url.pathname === "/api/agent/jobs/claim" && req.method === "POST") {
       const owner = await agentOwner();

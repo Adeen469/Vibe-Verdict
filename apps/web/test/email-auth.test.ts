@@ -6,6 +6,7 @@ import {
   verifyEmailToken, type Mailer,
 } from "../src/auth";
 import { hashPassword, verifyPassword } from "../src/crypto-util";
+import { getStore, newId } from "../src/store";
 import type { Env } from "../src/types";
 
 const ENV: Env = {
@@ -186,14 +187,11 @@ describe("authorization ownership", () => {
     await signupVerified(`own-b-${tag}@example.com`);
     const a = await loginEmail(ENV, `own-a-${tag}@example.com`, PW);
     const b = await loginEmail(ENV, `own-b-${tag}@example.com`, PW);
-    const created = await worker.fetch(new Request("https://site.example/api/jobs", {
-      method: "POST",
-      headers: { "content-type": "application/json",
-        cookie: `vv_session=${a.sessionToken}` },
-      body: JSON.stringify({ kind: "repo", target: "Adeen469/Vibe-Verdict" }),
-    }), ENV);
-    expect(created.status).toBe(202);
-    const { id } = await created.json() as { id: string };
+    const created = { id: newId(), kind: "repo", target: "Adeen469/Vibe-Verdict",
+      userId: a.user.id, status: "queued" as const, result: null,
+      createdAt: new Date().toISOString(), claimedAt: null, finishedAt: null };
+    await getStore(ENV).createJob(created);
+    const { id } = created;
     const asB = await worker.fetch(new Request(`https://site.example/api/jobs/${id}`,
       { headers: { cookie: `vv_session=${b.sessionToken}` } }), ENV);
     expect(asB.status).toBe(404);

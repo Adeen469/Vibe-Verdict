@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MemoryStore, RETENTION_MS, newId } from "../src/store";
+import { MemoryStore, RETENTION_MS, getStore, newId } from "../src/store";
 import worker from "../src/index";
 import { issuePairingCode, claimPairingCode } from "../src/agent-pairing";
 
@@ -43,15 +43,21 @@ describe("job queue + routes", () => {
     expect((await s.getJob(job.id))?.status).toBe("done");
   });
 
-  it("HTTP: create job, claim/result need agent token", async () => {
+  it("HTTP: website job creation is 410; legacy claim/result need agent token", async () => {
     const env = {} as never;
     const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
       worker.fetch(new Request(`http://x${path}`, { method: "POST",
         headers: { "content-type": "application/json", ...headers },
         body: JSON.stringify(body) }), env);
-    const created = await post("/api/jobs", { kind: "repo", target: "Adeen469/Vibe-Verdict" });
-    expect(created.status).toBe(202);
-    const { id } = await created.json() as { id: string };
+    // Pivot: the website no longer creates jobs.
+    expect((await post("/api/jobs", { kind: "repo", target: "Adeen469/Vibe-Verdict" })).status)
+      .toBe(410);
+    // Legacy `vibe-agent start` jobs still flow through claim/result.
+    const job = { id: newId(), kind: "repo", target: "Adeen469/Vibe-Verdict",
+      status: "queued" as const, result: null, createdAt: new Date().toISOString(),
+      claimedAt: null, finishedAt: null };
+    await getStore(env).createJob(job);
+    const { id } = job;
     expect((await post("/api/agent/jobs/claim", {})).status).toBe(401);
     const token = await claimPairingCode(issuePairingCode().code);
     const auth = { authorization: `Bearer ${token}` };

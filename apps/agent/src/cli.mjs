@@ -6,19 +6,41 @@ import { runSandbox } from './run.mjs';
 import { startAgent } from './start.mjs';
 import { execCapture } from './docker.mjs';
 import { runBrowserChecks, runLighthouse } from '../../../packages/test-runners/src/browser.mjs';
+import { DEFAULT_SERVER as LOGIN_DEFAULT_SERVER, deviceLogin, logoutAgent, whoami } from './device-login.mjs';
+import { renderTerminalReport, runAudit } from './audit.mjs';
 
-const HELP = `vibe-agent — Vibe Verdict local agent (Phase 2 MVP)
+const HELP = `vibe-agent — Vibe Verdict local agent
 
 Usage:
+  vibe-agent login [--server <url>]
+      Log in from the CLI (device flow, like 'gh auth login'): prints a
+      URL + code, you authorize on the website (Google/GitHub/email),
+      the agent token is stored in ~/.vibe-verdict/agent.json (mode 0600)
+      and never printed. Default server: ${LOGIN_DEFAULT_SERVER}
+  vibe-agent logout
+      Delete the locally stored token. No server logout is performed
+      (the website has no agent-token logout endpoint); the old token
+      stays valid server-side until it expires or is revoked.
+  vibe-agent whoami
+      Check the stored token against the server (GET /api/agent/whoami)
+      and print logged-in / paired status. The token is never printed.
+  vibe-agent audit <owner/repo> [--server <url>] [--out-dir <dir>]
+      Audit a GitHub repo locally: clone (depth 1) -> static audit ->
+      Docker sandbox tests (monorepo + Cloudflare Worker supported).
+      Prints the report in the terminal and saves
+      vibe-verdict-report-<owner>-<repo>-<YYYY-MM-DD>.pdf + .json
+      in the current directory (or --out-dir). Private repos need
+      'vibe-agent login' + GitHub connected on the website.
   vibe-agent pair <6-digit-code> --server <url>
       Claim a pairing code from the Vibe Verdict website. The returned
       agent token is stored in ~/.vibe-verdict/agent.json (mode 0600)
       and never printed.
   vibe-agent doctor
       Check node and Docker availability.
-  vibe-agent start
+  vibe-agent start  (legacy polling mode)
       Poll the paired server for sandbox jobs and run them locally.
       Leave this window open; Ctrl-C stops. Pair first (see above).
+      New audits run locally with 'vibe-agent audit' instead.
   vibe-agent run <repo-path> [--port N] [--timeout SECONDS] [--check]
       Build and run the repo in a capped Docker sandbox (2 CPU, 4g RAM,
       256 PIDs, read-only rootfs, 127.0.0.1 only), wait for it to answer
@@ -59,6 +81,42 @@ export async function main(argv = process.argv.slice(2)) {
     if (!command || command === '--help' || command === '-h' || command === 'help') {
       console.log(HELP);
       return command ? 0 : 2;
+    }
+    if (command === 'login') {
+      const { flags } = parseFlags(rest, ['server']);
+      const result = await deviceLogin({ server: flags.server ?? LOGIN_DEFAULT_SERVER });
+      if (result.cancelled) {
+        console.log('\nLogin cancelled.');
+        return 130;
+      }
+      return 0;
+    }
+    if (command === 'logout') {
+      if (rest.length) { console.error('Usage: vibe-agent logout'); return 2; }
+      logoutAgent();
+      return 0;
+    }
+    if (command === 'whoami') {
+      if (rest.length) { console.error('Usage: vibe-agent whoami'); return 2; }
+      return await whoami();
+    }
+    if (command === 'audit') {
+      const { positional, flags } = parseFlags(rest, ['server', 'out-dir']);
+      if (positional.length !== 1) {
+        console.error('Usage: vibe-agent audit <owner/repo> [--server <url>] [--out-dir <dir>]');
+        return 2;
+      }
+      const out = await runAudit(positional[0], {
+        server: flags.server ?? LOGIN_DEFAULT_SERVER,
+        outDir: flags['out-dir'],
+      });
+      if (out.blocked) {
+        console.error(`Audit blocked: ${out.reason}`);
+        return 1;
+      }
+      console.log(renderTerminalReport(out.report));
+      console.log(`\nPDF: ${out.pdfPath}\nJSON: ${out.jsonPath}`);
+      return 0;
     }
     if (command === 'start') {
       if (rest.length) { console.error('Usage: vibe-agent start'); return 2; }

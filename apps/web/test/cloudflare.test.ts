@@ -68,14 +68,14 @@ describe("Queues dispatch (AUDIT_QUEUE)", () => {
     expect(isAuditJobMessage(good.body)).toBe(true);
     expect(isAuditJobMessage({ type: "audit-job", jobId: "x" })).toBe(false);
   });
-  it("HTTP: POST /api/jobs reports direct dispatch without binding", async () => {
+  it("HTTP: POST /api/jobs is 410 (website job creation removed)", async () => {
     const res = await worker.fetch(new Request("http://x/api/jobs", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ kind: "repo", target: "Adeen469/Vibe-Verdict" }),
     }), {} as never);
-    expect(res.status).toBe(202);
-    const body = await res.json() as { dispatch: { via: string } };
-    expect(body.dispatch.via).toBe("direct");
+    expect(res.status).toBe(410);
+    expect(((await res.json()) as { reason: string }).reason)
+      .toContain("vibe-agent audit owner/repo");
   });
 });
 

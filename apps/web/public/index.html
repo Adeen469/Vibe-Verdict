@@ -1,30 +1,67 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vibe Verdict — Website & Repo Audit Checks</title><meta name="description" content="Fetch-based URL checks and GitHub repo static checks for vibe-coders. Private repos after GitHub login (when enabled).">
-<link rel="canonical" href="https://vibe-verdict.qaengineer.workers.dev/"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/styles.css?v=9">
-<meta property="og:title" content="Vibe Verdict — Website & Repo Audit Checks"><meta property="og:description" content="Fetch-based URL checks and GitHub repo static checks for vibe-coders. Private repos after GitHub login (when enabled)."><meta property="og:type" content="website">
+<title>Vibe Verdict — Audit before you launch</title><meta name="description" content="Download the Vibe Verdict CLI agent, log in from your terminal, and audit a GitHub repo before you launch. Private reports, no fake passes.">
+<link rel="canonical" href="https://vibe-verdict.qaengineer.workers.dev/"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/styles.css?v=10">
+<meta property="og:title" content="Vibe Verdict — Audit before you launch"><meta property="og:description" content="Download the CLI agent, log in from your terminal, and audit a GitHub repo before you launch."><meta property="og:type" content="website">
 <script src="/theme.js?v=4"></script></head><body>
+<div class="splash" id="splash" aria-hidden="true"><div class="splash-inner">
+<svg class="splash-logo" viewBox="420 530 720 600" width="104" height="86" aria-hidden="true" focusable="false"><use href="/logo.svg?v=4#mark"/></svg>
+<p class="splash-name">Vibe Verdict</p>
+<p class="splash-tag">Audit before you launch</p></div></div>
 <header class="navbar"><a class="brand" href="/" aria-label="Vibe Verdict home"><svg class="logo" viewBox="420 530 720 600" width="52" height="43" aria-hidden="true" focusable="false"><use href="/logo.svg?v=4#mark"/></svg></a>
 <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="Open menu"><span></span><span></span><span></span></button>
-<nav id="primary-nav" class="primary-nav" aria-label="Primary"><a class="nav-link active" href="/" aria-current="page">Audit</a>
+<nav id="primary-nav" class="primary-nav" aria-label="Primary"><a class="nav-link" href="#download">Download</a>
+<a class="nav-link" href="#how">How it works</a>
 <span id="auth-area" class="auth-area"></span><button id="theme-toggle" type="button" aria-label="Toggle dark theme">Theme</button></nav></header>
 <main>
-<h1>Check your site before you ship it</h1>
-<p>Live today: <strong>fetch-based URL checks</strong> (security headers,
-HTTPS, SEO/meta tags, robots.txt + sitemap, broken links, mixed content, response time)
-and <strong>GitHub repo static checks</strong> (committed secrets, .env files,
-.gitignore, CI, tests, license). Public repos work without login; private repos
-need GitHub login once login is enabled below.</p>
-<p class="muted">Complete testing (real browser, Lighthouse, load, stress, disaster)
-needs the local agent + Docker on your own machine — see the agent section below.
-Anything not run is reported as Untested with a reason. This page only promises
-what runs today.</p>
+<h1>Audit before you launch</h1>
+<p>Give the <strong>Vibe Verdict agent</strong> a GitHub repo and it audits the
+project on <strong>your own machine</strong> — real browser, Lighthouse,
+endpoint security, load/stress and disaster checks in a Docker sandbox —
+then prints the report in your terminal and saves a PDF. No deployed URL
+needed: undeployed repos work too.</p>
+<p class="muted">This website is the download + login place. All testing happens
+in the CLI agent — nothing is audited on our servers. Anything not run is
+reported as Untested with a reason, never a fake pass.</p>
 <p class="muted" id="auth-status" role="status"></p>
+<section class="card" id="agent-section"><h2 id="download">Download the agent</h2>
+<p>No login needed to download. Node.js &gt;= 18 + Docker compulsory for
+complete testing; without Docker only a partial audit is possible and the
+report says so. Unsigned build — Windows may warn. Monorepos supported
+(workspaces / apps/*; the agent picks the main app and says why). The Docker
+pipeline is verified on a real machine; a successful complete audit is still
+being verified.</p>
+<p><a class="download-btn" href="/downloads/vibe-agent.zip" download>Download agent (Windows / Linux)</a></p>
+<p class="muted">SHA-256: <code>aad9c8821fed779dc6ad2696f9edff2a8aec6ce00bba7d4abe625228ef47a867</code> (<a href="/downloads/vibe-agent.zip.sha256">checksum file</a>)</p>
+<p class="muted">Windows CMD:</p>
+<pre><code>curl -L -o vibe-agent.zip https://vibe-verdict.qaengineer.workers.dev/downloads/vibe-agent.zip
+tar -xf vibe-agent.zip
+cd vibe-agent
+vibe-agent.cmd doctor
+vibe-agent.cmd login
+vibe-agent.cmd audit owner/repo</code></pre>
+<p class="muted"><code>vibe-agent.cmd login</code> shows you a code and a link —
+open the link, log in here, enter the code, and the agent is logged in.
+Then <code>vibe-agent.cmd audit owner/repo</code> runs the full audit and
+prints the terminal report + saves the PDF.</p>
+<h3>Pair your agent (older polling mode)</h3>
+<p class="muted">Only for the older polling mode (<code>vibe-agent start</code>):
+generate a one-time 6-digit code (valid 10 minutes), then run
+<code>vibe-agent pair &lt;code&gt; --server https://vibe-verdict.qaengineer.workers.dev</code>
+on your machine. New audits use <code>vibe-agent login</code> above, not pairing.</p>
+<button type="button" id="pair-code-btn">Get pairing code</button>
+<p class="mono" id="pair-code-out" role="status"></p></section>
+<section class="card" id="how"><h2>How it works</h2>
+<ol><li><strong>Download</strong> the agent above (no login) and run <code>vibe-agent.cmd doctor</code> to check Node + Docker.</li>
+<li><strong>Log in</strong> from your terminal: <code>vibe-agent.cmd login</code> — approve it in your browser with Google, GitHub, or email.</li>
+<li><strong>Audit</strong> any repo you own or have permission to test: <code>vibe-agent.cmd audit owner/repo</code> — private repos work after you connect GitHub.</li>
+<li><strong>Read the verdict</strong> in your terminal (paragraphs + tables) and in the PDF it saves — Ready, Needs Work, or Do Not Launch, with an AI fix prompt for what failed.</li></ol></section>
 <section class="card" id="auth-card" aria-label="Log in or sign up">
 <h2 id="auth-heading">Log in / sign up</h2>
 <p class="muted">Email + password, Google, or GitHub — one account, no duplicates.
-Connect GitHub after logging in to audit private repos. Email accounts must
-verify their email before logging in.</p>
+Connect GitHub after logging in so the agent can audit your private repos.
+Email accounts must verify their email before logging in. You also land here
+when you approve a <code>vibe-agent login</code> from your terminal.</p>
 <form id="auth-form">
 <label class="muted" for="auth-email">Email</label>
 <input type="email" id="auth-email" autocomplete="email" maxlength="254">
@@ -32,6 +69,7 @@ verify their email before logging in.</p>
 <input type="password" id="auth-password" autocomplete="current-password" maxlength="128">
 <label class="muted" for="auth-current-password" id="auth-current-label" hidden>Current password (only to change it)</label>
 <input type="password" id="auth-current-password" autocomplete="current-password" maxlength="128" hidden>
+<div id="turnstile-box"></div>
 <div class="auth-actions">
 <button class="primary" type="submit" id="auth-login-btn">Log in with email</button>
 <button type="button" id="auth-signup-btn">Create account</button>
@@ -39,55 +77,12 @@ verify their email before logging in.</p>
 <button type="button" id="auth-set-password-btn" hidden>Set / change password</button>
 </div></form>
 <p class="muted" id="auth-form-status" role="status"></p></section>
-<section class="card" aria-label="Run an audit">
-<div class="tabs" role="tablist">
-<button type="button" role="tab" id="tab-url" aria-selected="true">Website URL</button>
-<button type="button" role="tab" id="tab-repo" aria-selected="false">GitHub repo</button></div>
-<form id="audit-form">
-<label class="muted" for="target" id="target-label">Website URL</label>
-<input type="text" id="target" required maxlength="2048" placeholder="https://your-site.example" autocomplete="off">
-<div id="turnstile-box"></div><button class="primary" type="submit" id="run">Run audit checks</button></form>
-<p class="muted" id="status" role="status"></p></section>
-<section id="report" aria-live="polite"></section>
-<section class="card" id="agent-section"><h2>Local agent — complete sandbox audit</h2>
-<p>The complete audit (sandbox deploy of an undeployed repo, browser/Lighthouse,
-endpoint security, load/stress, disaster checks) runs in a Docker sandbox on
-<strong>your</strong> machine via the local agent — heavy tests cannot run on the
-free website tier. Docker is compulsory for complete testing; without Docker only
-a partial audit is possible and the report says so.</p>
-<p><a class="download-btn" href="/downloads/vibe-agent.zip" download>Download agent (Windows / Linux)</a></p>
-<p class="muted">Node.js &gt;= 18 + Docker compulsory for complete testing. Unsigned build — Windows may warn. Monorepos supported (workspaces / apps/*; the agent picks the main app and says why). The Docker pipeline is verified on a real machine; a successful complete audit is still being verified. SHA-256: <code>e4f64e225b13eed98e048d0d460988d410f1db86715896965ccae0bef3d3a3f2</code> (<a href="/downloads/vibe-agent.zip.sha256">checksum file</a>)</p>
-<p class="muted">Windows CMD se download:</p>
-<pre><code>curl -L -o vibe-agent.zip https://vibe-verdict.qaengineer.workers.dev/downloads/vibe-agent.zip
-tar -xf vibe-agent.zip
-cd vibe-agent
-vibe-agent.cmd doctor
-vibe-agent.cmd start</code></pre>
-<p class="muted">Pair first (below), then <code>vibe-agent.cmd start</code> — leave CMD open, it waits for jobs.</p>
-<h3>Pair your agent</h3>
-<p class="muted">Generate a one-time 6-digit code (valid 10 minutes), then run
-<code>vibe-agent pair &lt;code&gt; --server https://vibe-verdict.qaengineer.workers.dev</code>
-on your machine.</p>
-<button type="button" id="pair-code-btn">Get pairing code</button>
-<p class="mono" id="pair-code-out" role="status"></p>
-<h3>Run complete sandbox audit</h3>
-<p class="muted">Pairing alone does not start anything. In CMD run
-<code>vibe-agent.cmd start</code> and <strong>leave that window open</strong> —
-it waits for jobs. Then enter a public GitHub repo below and start the audit
-(complete the verification check in the audit form above first). Private-repo
-sandbox clone is not supported yet and will be reported Blocked with a reason.</p>
-<form id="sandbox-form">
-<label class="muted" for="sandbox-target">GitHub repo (owner/repo)</label>
-<input type="text" id="sandbox-target" required maxlength="200" placeholder="owner/repo" autocomplete="off">
-<button class="primary" type="submit" id="sandbox-run">Start complete sandbox audit</button></form>
-<p class="muted" id="sandbox-status" role="status"></p>
-<section id="sandbox-report" aria-live="polite"></section></section>
 <section class="card"><h2>Honest limits</h2>
-<ul><li>Website audit here is fetch-based + static repo checks — the project is not run on our servers</li>
-<li>Browser/Lighthouse/load/stress/disaster tests run only in your local Docker sandbox (agent above); the Docker pipeline is verified on a real machine, and anything that cannot run is Untested/Blocked with the reason, never a fake pass</li>
-<li>Login (email/Google/GitHub), private repos, email reports and Turnstile activate when their secrets are configured — the status line above says what is on</li>
+<ul><li>All testing runs in the CLI agent on your machine — the website audits nothing and takes no URL or repo input</li>
+<li>Browser/Lighthouse/load/stress/disaster tests run only in your local Docker sandbox; anything that cannot run is Untested/Blocked with the reason, never a fake pass</li>
+<li>Login (email/Google/GitHub), private repos and Turnstile activate when their secrets are configured — the status line above says what is on</li>
 <li>GitHub Actions fallback template uses your own free minutes (2000/month)</li>
 <li>Reports are private, kept at most 72 hours, and deletable</li></ul></section>
 </main><footer><p>Vibe Verdict. Only audit sites and repos you own or have permission to test.</p>
 <p><a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a> · <button type="button" class="cookie-settings" data-cookie-settings>Cookie settings</button></p></footer>
-<script src="/app.js?v=8"></script><script src="/cookies.js?v=2"></script></body></html>
+<script src="/app.js?v=9"></script><script src="/cookies.js?v=2"></script></body></html>

@@ -3,12 +3,19 @@
 Free pre-launch checks for vibe-coders. Live:
 https://vibe-verdict.qaengineer.workers.dev
 
-- Website: fetch-based URL checks + GitHub repo static checks (public repos
-  without login; private repos after GitHub login once Phase 6 secrets are
-  configured — see `docs/SECRETS.md`).
-- Complete sandbox audit (browser/Lighthouse/load/stress/disaster) runs via
-  the local agent + Docker on your machine (`apps/agent`); the release
-  archive is not published yet (`docs/AGENT-RELEASE.md`).
+- Website: the agent download + login place. Download needs no login.
+  All testing runs in the CLI agent on your machine (`apps/agent`):
+  `vibe-agent login`, then `vibe-agent audit owner/repo` — terminal report
+  + PDF, private repos after connecting GitHub. No deployed URL needed.
+- Website URL/repo audits and website-created sandbox jobs were removed
+  in the 2026-12-12 pivot (`POST /api/audit` and `POST /api/jobs` now
+  answer 410). The audit modules (`apps/web/src/url-audit.ts`,
+  `src/repo-audit.ts`) stay as the reference implementation for the CLI.
+- CLI login is a device flow (like `gh auth login`): the agent shows a
+  code + link, you approve it in the browser, the agent gets its token.
+  See `docs/SECRETS.md` for the `0005_device_auth.sql` migration.
+- Legacy `vibe-agent start` polling mode (pair code + claim/progress/
+  result) still works on the server; it is labelled legacy on the landing.
 - Anything not run is reported Untested with a reason. Reports are private
   and auto-delete after 72 hours.
 

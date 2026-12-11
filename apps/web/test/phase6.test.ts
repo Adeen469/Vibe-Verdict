@@ -58,13 +58,16 @@ describe("auth disabled state (no secrets)", () => {
     expect(((await login.json()) as { reason: string }).reason).toBe("Login coming soon.");
     expect(authConfig({}).required).toBe(false);
   });
-  it("AUTH_REQUIRED gate: audit 401 without login; public audit unaffected when off", async () => {
-    const gated = await post("/api/audit", { AUTH_REQUIRED: "true" },
+  it("website audit removed (pivot): /api/audit and POST /api/jobs are 410", async () => {
+    const audit = await post("/api/audit", { AUTH_REQUIRED: "true" },
       { kind: "repo", target: "a/b" });
-    expect(gated.status).toBe(401);
-    // Off: request reaches validation/audit path (400 for bad target, not 401)
-    const open = await post("/api/audit", {}, { kind: "repo", target: "!!" });
-    expect(open.status).toBe(400);
+    expect(audit.status).toBe(410);
+    const body = await audit.json() as { error: string; reason: string };
+    expect(body.reason).toContain("vibe-agent audit owner/repo");
+    const jobs = await post("/api/jobs", {}, { kind: "repo", target: "a/b" });
+    expect(jobs.status).toBe(410);
+    expect(((await jobs.json()) as { reason: string }).reason)
+      .toContain("vibe-agent audit owner/repo");
   });
 });
 

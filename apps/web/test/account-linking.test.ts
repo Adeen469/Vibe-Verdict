@@ -149,10 +149,13 @@ describe("account linking (no duplication)", () => {
     const health = await worker.fetch(
       new Request("https://site.example/api/health"), env);
     expect(health.status).toBe(200);
+    // Website audit removed (pivot): 410, not a crash/401/validation error.
     const audit = await worker.fetch(new Request("https://site.example/api/audit", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ kind: "repo", target: "!!" }),
     }), env);
-    expect(audit.status).toBe(400); // validation path, not a crash/401
+    expect(audit.status).toBe(410);
+    expect(((await audit.json()) as { reason: string }).reason)
+      .toContain("vibe-agent audit owner/repo");
   });
 });

@@ -58,6 +58,92 @@ const blocked = (reason) => ({
       fix: 'Fix the reason above and re-run. Private repos are not cloned by the agent yet — no token is sent to your machine.' })] },
 });
 
+/**
+ * Default sandbox test runners (endpoint security, browser, Lighthouse,
+ * homepage smoke, login untested, load 10 VU + stress 50 VU sandbox-only,
+ * disaster untested). Shared by `start` (job mode) and `audit` (CLI mode)
+ * — the Docker/runner logic lives here exactly once.
+ */
+export async function defaultSandboxRunners(url, { exec = execCapture } = {}) {
+  const findings = [];
+  const endpoint = await runEndpointSecurity({ baseUrl: url }).catch((e) => ({
+    findings: [{ category: 'Endpoint Security', severity: 'untested',
+      title: 'Endpoint security not run', evidence: `Untested: ${e.message}`, fix: '' }] }));
+  findings.push(...endpoint.findings);
+  let playwright = null;
+  try { playwright = await import('playwright'); } catch { /* untested below */ }
+  const browser = await runBrowserChecks(url, { playwright }).catch((e) => ({
+    findings: [{ category: 'Functional', severity: 'untested',
+      title: 'Browser tests not run', evidence: `Untested: ${e.message}`, fix: '' }] }));
+  findings.push(...browser.findings);
+  const lh = await runLighthouse(url, { exec }).catch((e) => ({
+    findings: [{ category: 'Performance', severity: 'untested',
+      title: 'Lighthouse not run', evidence: `Untested: ${e.message}`, fix: '' }] }));
+  findings.push(...lh.findings);
+  // Functional smoke (works without Playwright): homepage answers.
+  try {
+    const home = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+    findings.push({ category: 'Functional',
+      severity: home.status >= 200 && home.status < 400 ? 'pass' : 'high',
+      title: `Homepage smoke test (HTTP ${home.status})`,
+      evidence: 'GET / on the sandbox app.', fix: home.status < 400 ? '' : 'Fix the server error / broken route.' });
+  } catch (e) {
+    findings.push({ category: 'Functional', severity: 'untested',
+      title: 'Homepage smoke test not run', evidence: `Untested: ${e.message}`, fix: '' });
+  }
+  findings.push({ category: 'Functional', severity: 'untested',
+    title: 'Login test not run',
+    evidence: 'Untested: no test account was provided for this sandbox run, so Google/email login flow was not exercised.',
+    fix: 'Provide a dedicated test account to enable login testing.' });
+  if (lh.scores) for (const [key, score] of Object.entries(lh.scores))
+    findings.push({ category: key === 'performance' ? 'Performance'
+      : key === 'accessibility' ? 'Accessibility' : key === 'seo' ? 'SEO' : 'Best Practices',
+      severity: score >= 90 ? 'pass' : score >= 50 ? 'medium' : 'high',
+      title: `Lighthouse ${key} ${score}/100`, evidence: `Lighthouse category score ${score}.`,
+      fix: score >= 90 ? '' : `Improve ${key} (see Lighthouse audits).` });
+  for (const [mode, vu] of [['load', 10], ['stress', 50]]) {
+    const r = await runLoadTest({ baseUrl: url, mode, virtualUsers: vu, durationMs: 10_000 })
+      .catch((e) => ({ findings: [{ category: 'Performance', severity: 'untested',
+        title: `${mode} test not run`, evidence: `Untested: ${e.message}`, fix: '' }] }));
+    findings.push(...(r.findings ?? []));
+  }
+  const disaster = await runDisasterChecks({}).catch(() => ({ findings: [] }));
+  findings.push(...disaster.findings);
+  return findings;
+}
+
+/**
+ * Run the Docker sandbox + runners against an already-cloned repo dir.
+ * Shared by executeJob (server jobs) and the CLI `audit` command.
+ * @returns {{findings: object[], stack: string, appDir: string|null, detail: string}}
+ * @throws on Docker/build/health failure (caller turns it into Blocked/Untested).
+ */
+export async function runSandboxAudit(cloneDir, {
+  exec = execCapture, log = console.log, onStage = async () => {},
+  sandbox = runSandbox, runners = null,
+} = {}) {
+  let report = null;
+  const run = runners ?? ((url) => defaultSandboxRunners(url, { exec }));
+  const sandboxResult = await sandbox({
+    repoPath: cloneDir, checkOnly: true, log,
+    onReady: async ({ url, stack, appDir, detail }) => {
+      await onStage('testing');
+      const findings = (await run(url)).slice(0, MAX_FINDINGS).map(cleanFinding);
+      findings.unshift(cleanFinding({ category: 'Functional', severity: 'pass',
+        title: `Sandbox app started (${stack}${appDir ? ` in ${appDir}` : ''})`,
+        evidence: `Docker sandbox built and answered HTTP on 127.0.0.1. ${detail ?? ''}`.trim(),
+        fix: '' }));
+      report = findings;
+    },
+  });
+  return {
+    findings: report ?? [],
+    stack: sandboxResult.stack,
+    appDir: sandboxResult.appDir ?? null,
+    detail: sandboxResult.detail ?? '',
+  };
+}
+
 /** Clone (public HTTPS only, no credentials) + sandbox + runners. */
 export async function executeJob(job, {
   exec = execCapture, log = console.log, onStage = async () => {},
@@ -82,71 +168,13 @@ export async function executeJob(job, {
     }
     await onStage('sandbox');
     log('Building Docker sandbox and running tests (this can take a few minutes)...');
-    let report = null;
-    const run = runners ?? (async (url) => {
-      const findings = [];
-      const endpoint = await runEndpointSecurity({ baseUrl: url }).catch((e) => ({
-        findings: [{ category: 'Endpoint Security', severity: 'untested',
-          title: 'Endpoint security not run', evidence: `Untested: ${e.message}`, fix: '' }] }));
-      findings.push(...endpoint.findings);
-      let playwright = null;
-      try { playwright = await import('playwright'); } catch { /* untested below */ }
-      const browser = await runBrowserChecks(url, { playwright }).catch((e) => ({
-        findings: [{ category: 'Functional', severity: 'untested',
-          title: 'Browser tests not run', evidence: `Untested: ${e.message}`, fix: '' }] }));
-      findings.push(...browser.findings);
-      const lh = await runLighthouse(url, { exec: execCapture }).catch((e) => ({
-        findings: [{ category: 'Performance', severity: 'untested',
-          title: 'Lighthouse not run', evidence: `Untested: ${e.message}`, fix: '' }] }));
-      findings.push(...lh.findings);
-      // Functional smoke (works without Playwright): homepage answers.
-      try {
-        const home = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
-        findings.push({ category: 'Functional',
-          severity: home.status >= 200 && home.status < 400 ? 'pass' : 'high',
-          title: `Homepage smoke test (HTTP ${home.status})`,
-          evidence: 'GET / on the sandbox app.', fix: home.status < 400 ? '' : 'Fix the server error / broken route.' });
-      } catch (e) {
-        findings.push({ category: 'Functional', severity: 'untested',
-          title: 'Homepage smoke test not run', evidence: `Untested: ${e.message}`, fix: '' });
-      }
-      findings.push({ category: 'Functional', severity: 'untested',
-        title: 'Login test not run',
-        evidence: 'Untested: no test account was provided for this sandbox run, so Google/email login flow was not exercised.',
-        fix: 'Provide a dedicated test account to enable login testing.' });
-      if (lh.scores) for (const [key, score] of Object.entries(lh.scores))
-        findings.push({ category: key === 'performance' ? 'Performance'
-          : key === 'accessibility' ? 'Accessibility' : key === 'seo' ? 'SEO' : 'Best Practices',
-          severity: score >= 90 ? 'pass' : score >= 50 ? 'medium' : 'high',
-          title: `Lighthouse ${key} ${score}/100`, evidence: `Lighthouse category score ${score}.`,
-          fix: score >= 90 ? '' : `Improve ${key} (see Lighthouse audits).` });
-      for (const [mode, vu] of [['load', 10], ['stress', 50]]) {
-        const r = await runLoadTest({ baseUrl: url, mode, virtualUsers: vu, durationMs: 10_000 })
-          .catch((e) => ({ findings: [{ category: 'Performance', severity: 'untested',
-            title: `${mode} test not run`, evidence: `Untested: ${e.message}`, fix: '' }] }));
-        findings.push(...(r.findings ?? []));
-      }
-      const disaster = await runDisasterChecks({}).catch(() => ({ findings: [] }));
-      findings.push(...disaster.findings);
-      return findings;
+    const { findings, stack, appDir } = await runSandboxAudit(cloneDir, {
+      exec, log, onStage, sandbox, runners,
     });
-    const sandboxResult = await sandbox({
-      repoPath: cloneDir, checkOnly: true, log,
-      onReady: async ({ url, stack, appDir, detail }) => {
-        await onStage('testing');
-        const findings = (await run(url)).slice(0, MAX_FINDINGS).map(cleanFinding);
-        findings.unshift(cleanFinding({ category: 'Functional', severity: 'pass',
-          title: `Sandbox app started (${stack}${appDir ? ` in ${appDir}` : ''})`,
-          evidence: `Docker sandbox built and answered HTTP on 127.0.0.1. ${detail ?? ''}`.trim(),
-          fix: '' }));
-        report = findings;
-      },
-    });
-    const findings = report ?? [];
     const counts = {};
     for (const f of findings) counts[f.severity] = (counts[f.severity] ?? 0) + 1;
-    return { ok: true, result: { status: 'done', stack: sandboxResult.stack,
-      summary: `Sandbox audit done (${sandboxResult.stack}${sandboxResult.appDir ? ` in ${sandboxResult.appDir}` : ''}): ` +
+    return { ok: true, result: { status: 'done', stack,
+      summary: `Sandbox audit done (${stack}${appDir ? ` in ${appDir}` : ''}): ` +
         Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(', ') + '.',
       findings } };
   } catch (err) {
