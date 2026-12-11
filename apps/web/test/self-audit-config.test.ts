@@ -45,8 +45,8 @@ describe("self-audit config (wrangler flag + _headers + canonical)", () => {
   it("homepage canonical points at production, not preview", () => {
     const html = read("public/index.html");
     expect(html).toContain(
-      '<link rel="canonical" href="https://vibe-verdict.mr-adeen469.workers.dev/">',
+      '<link rel="canonical" href="https://vibe-verdict.qaengineer.workers.dev/">',
     );
-    expect(html).not.toContain("vibe-verdict-preview.mr-adeen469.workers.dev");
+    expect(html).not.toContain("vibe-verdict-preview.qaengineer.workers.dev");
   });
 });

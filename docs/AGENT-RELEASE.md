@@ -1,13 +1,13 @@
 # Agent download — served from the website
 
-Direct download: https://vibe-verdict.mr-adeen469.workers.dev/downloads/vibe-agent.zip
+Direct download: https://vibe-verdict.qaengineer.workers.dev/downloads/vibe-agent.zip
 (Windows/Linux, Node.js >= 18, Docker compulsory for complete sandbox
 testing, unsigned build — Windows SmartScreen may warn. A real Docker run
 is still unverified.)
 
 Windows CMD:
 ```bat
-curl -L -o vibe-agent.zip https://vibe-verdict.mr-adeen469.workers.dev/downloads/vibe-agent.zip
+curl -L -o vibe-agent.zip https://vibe-verdict.qaengineer.workers.dev/downloads/vibe-agent.zip
 tar -xf vibe-agent.zip
 cd vibe-agent
 vibe-agent.cmd doctor

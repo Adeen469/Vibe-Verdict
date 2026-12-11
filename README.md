@@ -1,7 +1,7 @@
 # Vibe Verdict
 
 Free pre-launch checks for vibe-coders. Live:
-https://vibe-verdict.mr-adeen469.workers.dev
+https://vibe-verdict.qaengineer.workers.dev
 
 - Website: fetch-based URL checks + GitHub repo static checks (public repos
   without login; private repos after GitHub login once Phase 6 secrets are

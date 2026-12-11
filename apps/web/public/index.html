@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Vibe Verdict — Website & Repo Audit Checks</title><meta name="description" content="Fetch-based URL checks and GitHub repo static checks for vibe-coders. Private repos after GitHub login (when enabled).">
-<link rel="canonical" href="https://vibe-verdict.mr-adeen469.workers.dev/"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/styles.css?v=9">
+<link rel="canonical" href="https://vibe-verdict.qaengineer.workers.dev/"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/styles.css?v=9">
 <meta property="og:title" content="Vibe Verdict — Website & Repo Audit Checks"><meta property="og:description" content="Fetch-based URL checks and GitHub repo static checks for vibe-coders. Private repos after GitHub login (when enabled)."><meta property="og:type" content="website">
 <script src="/theme.js?v=4"></script></head><body>
 <header class="navbar"><a class="brand" href="/" aria-label="Vibe Verdict home"><svg class="logo" viewBox="420 530 720 600" width="52" height="43" aria-hidden="true" focusable="false"><use href="/logo.svg?v=4#mark"/></svg></a>
@@ -56,9 +56,9 @@ endpoint security, load/stress, disaster checks) runs in a Docker sandbox on
 free website tier. Docker is compulsory for complete testing; without Docker only
 a partial audit is possible and the report says so.</p>
 <p><a class="download-btn" href="/downloads/vibe-agent.zip" download>Download agent (Windows / Linux)</a></p>
-<p class="muted">Node.js &gt;= 18 + Docker compulsory for complete testing. Unsigned build — Windows may warn. A real Docker run is still being verified. SHA-256: <code>c344cf3cc24c8eb593e4e1aab3599327c7e47713ecbbbfb6de2f92a8c28d5d8b</code> (<a href="/downloads/vibe-agent.zip.sha256">checksum file</a>)</p>
+<p class="muted">Node.js &gt;= 18 + Docker compulsory for complete testing. Unsigned build — Windows may warn. A real Docker run is still being verified. SHA-256: <code>9d9a220404c35b09c01155a6f2697e01375b675d40b65f89e04f14103a16d3af</code> (<a href="/downloads/vibe-agent.zip.sha256">checksum file</a>)</p>
 <p class="muted">Windows CMD se download:</p>
-<pre><code>curl -L -o vibe-agent.zip https://vibe-verdict.mr-adeen469.workers.dev/downloads/vibe-agent.zip
+<pre><code>curl -L -o vibe-agent.zip https://vibe-verdict.qaengineer.workers.dev/downloads/vibe-agent.zip
 tar -xf vibe-agent.zip
 cd vibe-agent
 vibe-agent.cmd doctor
@@ -66,7 +66,7 @@ vibe-agent.cmd start</code></pre>
 <p class="muted">Pair first (below), then <code>vibe-agent.cmd start</code> — leave CMD open, it waits for jobs.</p>
 <h3>Pair your agent</h3>
 <p class="muted">Generate a one-time 6-digit code (valid 10 minutes), then run
-<code>vibe-agent pair &lt;code&gt; --server https://vibe-verdict.mr-adeen469.workers.dev</code>
+<code>vibe-agent pair &lt;code&gt; --server https://vibe-verdict.qaengineer.workers.dev</code>
 on your machine.</p>
 <button type="button" id="pair-code-btn">Get pairing code</button>
 <p class="mono" id="pair-code-out" role="status"></p>

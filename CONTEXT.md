@@ -28,7 +28,7 @@ Last updated: 2026-12-10 (all-three auth session)
   .env Critical, >100 files limit report me stated), SSRF guard,
   rate limit, security headers/CSP, scoring. 28/28 tests.
 - 2026-12-10 Preview deployed by Bilal:
-  https://vibe-verdict-preview.mr-adeen469.workers.dev
+  https://vibe-verdict-preview.qaengineer.workers.dev
   (Cloudflare Access gate verified working 2026-12-10 ~06:33 IST —
   URL ab Access sign-in page dikhata hai, public readable nahi.
   Teammates ke liye unke emails Access policy me add karne honge,
@@ -74,7 +74,7 @@ Last updated: 2026-12-10 (all-three auth session)
   project name `vibe-verdict`, path `/apps/web`,
   deploy command `npx wrangler deploy --env production`,
   preview command `npx wrangler versions upload --env production`.
-  Expected URL: https://vibe-verdict.mr-adeen469.workers.dev
+  Expected URL: https://vibe-verdict.qaengineer.workers.dev
   Optional secret: GITHUB_PAT (production env). D1 `vibe-verdict-db`
   created by Bilal 2026-12-10, binding `DB` enabled in wrangler.toml
   (preview+production); migration `apps/web/migrations/0001_init.sql`
@@ -135,7 +135,7 @@ Last updated: 2026-12-10 (all-three auth session)
   `vibe-verdict-audit-jobs`; wrangler.toml producer binding
   `AUDIT_QUEUE` active for preview+production, consumer PRODUCTION
   ONLY. Production site deployed live 2026-12-10
-  (https://vibe-verdict.mr-adeen469.workers.dev); initial deploy
+  (https://vibe-verdict.qaengineer.workers.dev); initial deploy
   failed at the trigger step: queue "already has a consumer"
   [code: 11004] because the preview worker registered as consumer
   first (a queue allows only one consumer). Resolved 2026-12-10:
@@ -323,3 +323,12 @@ Last updated: 2026-12-10 (all-three auth session)
   endpoint security, load (10 VU) + stress (50 VU) sandbox-only,
   disaster/recovery (no hooks = Untested+reason), login (no test
   account = Untested+reason). Website groups sandbox findings by category.
+- 2026-12-11 Cloudflare account subdomain changed by Bilal to
+  `qaengineer` (no Bilal/Adeen in URL): production
+  https://vibe-verdict.qaengineer.workers.dev, preview
+  https://vibe-verdict-preview.qaengineer.workers.dev. Repo URL
+  references updated and pushed on 2026-12-11 morning after Bilal's
+  approval. Remaining manual updates: Google OAuth
+  origin/redirect, GitHub OAuth homepage/callback, Turnstile hostname,
+  agent re-pair with new --server URL. Agent zip rebuilt
+  51,930 bytes SHA-256 9d9a220404c35b09c01155a6f2697e01375b675d40b65f89e04f14103a16d3af.

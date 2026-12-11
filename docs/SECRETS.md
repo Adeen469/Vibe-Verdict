@@ -60,12 +60,12 @@ reset logs out all sessions.
 | Name | What it is | Where you get it |
 |---|---|---|
 | `APP_SECRET` | Random 32+ char string you invent; signs OAuth state, encrypts stored GitHub tokens | Generate locally (password manager) |
-| `GOOGLE_CLIENT_ID` | Google OAuth client id | Google Cloud Console → APIs & Services → Credentials → Create OAuth client ID (Web). Authorized redirect URI: `https://vibe-verdict.mr-adeen469.workers.dev/api/auth/callback/google` |
+| `GOOGLE_CLIENT_ID` | Google OAuth client id | Google Cloud Console → APIs & Services → Credentials → Create OAuth client ID (Web). Authorized redirect URI: `https://vibe-verdict.qaengineer.workers.dev/api/auth/callback/google` |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth client secret | Same screen |
-| `GITHUB_CLIENT_ID` | GitHub **OAuth App** client id | GitHub → Settings → Developer settings → OAuth Apps → New. Homepage: `https://vibe-verdict.mr-adeen469.workers.dev`, callback: `https://vibe-verdict.mr-adeen469.workers.dev/api/auth/callback/github` |
+| `GITHUB_CLIENT_ID` | GitHub **OAuth App** client id | GitHub → Settings → Developer settings → OAuth Apps → New. Homepage: `https://vibe-verdict.qaengineer.workers.dev`, callback: `https://vibe-verdict.qaengineer.workers.dev/api/auth/callback/github` |
 | `GITHUB_CLIENT_SECRET` | GitHub OAuth App secret | Same screen (Generate a new client secret) |
 | `GITHUB_PAT` | Optional fine-grained PAT, public-repo read (raises GitHub rate limit) | GitHub → Settings → Developer settings → Fine-grained tokens |
-| `TURNSTILE_SITE_KEY` | Turnstile site key (public; shown in UI) | Cloudflare dashboard → Turnstile → Add widget (hostname `vibe-verdict.mr-adeen469.workers.dev`) |
+| `TURNSTILE_SITE_KEY` | Turnstile site key (public; shown in UI) | Cloudflare dashboard → Turnstile → Add widget (hostname `vibe-verdict.qaengineer.workers.dev`) |
 | `TURNSTILE_SECRET` | Turnstile secret key | Same widget screen |
 | `GMAIL_USER` | Dedicated Gmail address for report email (no paid domain; set its profile picture to the logo and display name to "Vibe Verdict") | Create the Gmail account |
 | `GMAIL_APP_PASSWORD` | Gmail App Password (needs 2-Step Verification on that account) | Google Account → Security → App passwords |

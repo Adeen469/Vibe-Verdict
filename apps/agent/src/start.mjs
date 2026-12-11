@@ -179,7 +179,7 @@ export async function startAgent({
   const config = loadConfig(homeDir);
   if (!config?.token || !config?.server) {
     errorLog('Agent is not paired. Get a pairing code on the website, then run:');
-    errorLog('  vibe-agent.cmd pair <code> --server https://vibe-verdict.mr-adeen469.workers.dev');
+    errorLog('  vibe-agent.cmd pair <code> --server https://vibe-verdict.qaengineer.workers.dev');
     return 2;
   }
   const server = validateServerUrl(config.server).origin;

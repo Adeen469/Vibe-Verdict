@@ -21,7 +21,7 @@ jobs:
           node-version: 22
       - name: Download vibe-agent
         env:
-          VIBE_AGENT_URL: "https://vibe-verdict.mr-adeen469.workers.dev/downloads/vibe-agent.zip"
+          VIBE_AGENT_URL: "https://vibe-verdict.qaengineer.workers.dev/downloads/vibe-agent.zip"
         run: |
           curl -fsSL "$VIBE_AGENT_URL" -o /tmp/vibe-agent.zip
           mkdir -p /tmp/vibe-agent && unzip -q /tmp/vibe-agent.zip -d /tmp/vibe-agent && chmod +x /tmp/vibe-agent/vibe-agent/vibe-agent.sh
