@@ -114,7 +114,9 @@ test('workspace root with orchestration scripts is never plain node (Vibe Verdic
   assert.equal(p.buildCommand, null); // never the deploy/typecheck build script
   assert.equal(p.startCommand,
     'wrangler dev --local --port 3000 --ip 0.0.0.0 --persist-to /tmp/wrangler-state');
-  assert.deepEqual(p.tmpfs, ['/app/apps/web/.wrangler']);
+  assert.deepEqual(p.tmpfs, ['/app/apps/web/.wrangler', '/app/apps/web/node_modules/.mf', '/app/node_modules/.mf']);
+  assert.match(p.dockerfile, /apt-get install -y --no-install-recommends ca-certificates/); // workerd TLS needs CA certs (slim has none)
+  assert.match(p.dockerfile, /XDG_CONFIG_HOME=\/tmp\/.config/);
   assert.ok(!p.dockerfile.includes('node index.js'));
 });
 

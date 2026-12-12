@@ -10,7 +10,7 @@ import { basename, join, resolve } from 'node:path';
 import { DOCKERIGNORE, detectRepo, planFor } from '../../../packages/adapters/src/index.mjs';
 import {
   NO_DOCKER_MESSAGE, buildDockerBuildArgs, buildDockerRunArgs,
-  cleanContainerLogs, cleanDockerBuildFailure,
+  cleanContainerLogs, cleanDockerBuildFailure, containerState,
   dockerStatus, execCapture, waitForHealth,
 } from './docker.mjs';
 import { sandboxEnv } from './env.mjs';
@@ -181,6 +181,7 @@ export async function runSandbox({
       healthProgress?.start('Waiting for the sandbox app to answer...');
       await waitForHealth(url, {
         timeoutMs: healthTimeoutMs ?? plan.healthTimeoutMs ?? 60_000, fetchImpl,
+        checkAlive: () => containerState(exec, containerName),
       });
     } catch (err) {
       healthProgress?.stop();

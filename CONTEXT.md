@@ -601,3 +601,36 @@ lighter (#fcf9f0 -> #fdfcf7, card #fffdf6 -> #fffefb); logo design UNCHANGED
   called" warning is just no recent email-auth submissions (Google/
   GitHub/device login don't use it). Keep widget + secrets; do not
   use "Fix with Spin".
+- First real CLI audit bugs fixed 2026-12-12 (Bilal audit of
+  adeen469/vibe-verdict; pushed 2026-12-12 after his approval "ha"):
+  (1) Worker sandbox never started in Docker: node:22-slim has no CA
+  certificates so workerd died ("No CA certificates were loaded"), and
+  miniflare could not mkdir node_modules/.mf on the read-only rootfs;
+  the agent then waited the full 120s health timeout although the
+  container had exited. Fix: Worker Dockerfile installs ca-certificates
+  at build time (build already needs network for npm), XDG config/cache
+  under /tmp, tmpfs for .wrangler + node_modules/.mf (app + hoisted
+  root), caps unchanged (2 CPU/4g/256 PIDs/cap-drop/read-only,
+  --ignore-scripts kept); waitForHealth now fail-fast via
+  `docker inspect` containerState (flaky inspect = keep waiting).
+  Local wrangler dev (VM has CA certs) boots + /api/health 200; real
+  Docker verification is Bilal's machine (VM has no Docker).
+  (2) Static audit false-positive criticals: 8 fake test/sandbox
+  credentials scored Security 0/100, 73 Do Not Launch. Scanner now
+  classifies values: real-looking provider secrets (sk_live, ghp_,
+  AKIA, private keys, high-entropy bodies) stay critical even in test
+  files; obvious fake/test/dummy/sandbox/sequential values aggregate
+  into ONE low "Test/dummy credential values" finding naming the files.
+  Own repo re-scan: 8 fixture files in that one low, zero criticals,
+  Security 96, overall 97 with sandbox categories Untested.
+  (3) Scoring honesty: Untested-only (or empty) categories now show
+  "Untested (no score)" and are excluded from the weighted overall
+  instead of a fake 100/100 (terminal + PDF + comparison updated).
+  Note for Bilal: overall can still say Ready while sandbox categories
+  are Untested — verdict capping is his call, not silently changed.
+  Tests 235/235 (web 126, agent 60, adapters 21, test-runners 16,
+  report 12), lint + typecheck pass. Agent zip rebuilt 86,062 bytes,
+  SHA-256 e0d457a3fec425ef25a24e4ae04a7062a302b83f1529cbc952bfaedc7188f6e4
+  (embedded + .sha256 + landing match). Bilal retest after push:
+  re-download agent, audit adeen469/vibe-verdict again — Worker sandbox
+  should start (or fail fast with clean logs), no false criticals, PDF.

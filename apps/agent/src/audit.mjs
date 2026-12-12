@@ -193,7 +193,7 @@ export function renderTerminalReport(report) {
   lines.push('Category summaries:');
   for (const c of report.categories ?? []) {
     const catFindings = (report.findings ?? []).filter((f) => f.category === c.name);
-    lines.push(`  ${c.name} — ${c.score}/100. ${categorySummary(c.name, catFindings)}`);
+    lines.push(`  ${c.name} — ${c.score === null || c.score === undefined ? 'Untested (no score)' : `${c.score}/100`}. ${categorySummary(c.name, catFindings)}`);
   }
   lines.push('');
   const findings = report.findings ?? [];

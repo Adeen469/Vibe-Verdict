@@ -73,7 +73,7 @@ export function formatReportText(report = {}) {
   if (report.scopeNote) lines.push(`Scope: ${report.scopeNote}`);
   if (report.categories?.length) {
     lines.push("", "Category scores:");
-    for (const c of report.categories) lines.push(`  - ${c.name}: ${c.score}/100`);
+    for (const c of report.categories) lines.push(`  - ${c.name}: ${c.score === null || c.score === undefined ? "Untested (no score)" : `${c.score}/100`}`);
   }
   const findings = report.findings ?? [];
   if (findings.length) {
@@ -305,7 +305,7 @@ export function generateStyledPdf(report = {}) {
     y -= 20;
     for (const c of categories) {
       ensure(46);
-      text(M, y, `${c.name} — ${c.score}/100`, 12, { bold: true });
+      text(M, y, `${c.name} — ${c.score === null || c.score === undefined ? "Untested (no score)" : `${c.score}/100`}`, 12, { bold: true });
       y -= 16;
       const catFindings = findings.filter((f) => f.category === c.name);
       const counts = {};

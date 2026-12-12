@@ -37,11 +37,18 @@ export function verdictFor(score, findings = []) {
 
 export function scoreCategories(findings = [], weights = WEIGHTS) {
   const categories = Object.entries(weights).map(([name, weight]) => {
+    const catFindings = findings.filter((x) => x.category === name);
+    // Honesty (2026-12-12): a category with only Untested findings — or no
+    // findings at all — has no score, not 100/100. It is excluded from
+    // the weighted overall instead of silently inflating it.
+    const scored = catFindings.some((f) => f.severity !== 'untested');
+    if (!scored) return { name, weight, score: null, untestedOnly: true };
     let score = 100;
-    for (const f of findings.filter((x) => x.category === name)) score -= DEDUCT[f.severity] ?? 0;
-    return { name, weight, score: Math.max(0, score) };
+    for (const f of catFindings) score -= DEDUCT[f.severity] ?? 0;
+    return { name, weight, score: Math.max(0, score), untestedOnly: false };
   });
-  const totalWeight = categories.reduce((n, c) => n + c.weight, 0) || 1;
-  const score = Math.round(categories.reduce((n, c) => n + c.score * c.weight, 0) / totalWeight);
+  const scoredCats = categories.filter((c) => c.score !== null);
+  const totalWeight = scoredCats.reduce((n, c) => n + c.weight, 0) || 1;
+  const score = Math.round(scoredCats.reduce((n, c) => n + c.score * c.weight, 0) / totalWeight);
   return { categories, score, verdict: verdictFor(score, findings) };
 }

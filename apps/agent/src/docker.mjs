@@ -94,16 +94,49 @@ export const NO_DOCKER_MESSAGE = [
   'is running, then re-run. Run `vibe-agent doctor` to verify.',
 ].join('\n');
 
-/** Poll until the app answers HTTP (any status) or the timeout expires. */
-export async function waitForHealth(url, { timeoutMs = 60_000, intervalMs = 500, fetchImpl = fetch } = {}) {
+/**
+ * Is the sandbox container still running? Returns {running, exitCode}.
+ * A failed inspect is treated as "unknown, keep waiting" (running=true) so
+ * a flaky docker CLI never kills a healthy boot.
+ */
+export async function containerState(exec, containerName) {
+  const out = await exec(
+    'docker',
+    ['inspect', '--format', '{{.State.Running}} {{.State.ExitCode}}', containerName],
+    { timeoutMs: 10_000 },
+  );
+  if (out.error || out.code !== 0) return { running: true, exitCode: null };
+  const [running, exitCode] = String(out.stdout ?? '').trim().split(/\s+/);
+  return { running: running === 'true', exitCode: exitCode ?? null };
+}
+
+/**
+ * Poll until the app answers HTTP (any status) or the timeout expires.
+ * Fail fast: if `checkAlive` reports the container exited, stop waiting
+ * immediately instead of burning the whole health timeout (Bilal's Worker
+ * container exited in seconds; the agent still waited 120s).
+ */
+export async function waitForHealth(url, {
+  timeoutMs = 60_000, intervalMs = 500, fetchImpl = fetch, checkAlive = null,
+} = {}) {
   const deadline = Date.now() + timeoutMs;
   let lastError = null;
+  let lastAliveCheck = 0;
   while (Date.now() < deadline) {
     try {
       await fetchImpl(url, { signal: AbortSignal.timeout(2_000), redirect: 'manual' });
       return true;
     } catch (err) {
       lastError = err;
+      if (checkAlive && Date.now() - lastAliveCheck >= 2_000) {
+        lastAliveCheck = Date.now();
+        const state = await checkAlive().catch(() => ({ running: true }));
+        if (state && state.running === false) {
+          throw new Error(
+            `container exited (code ${state.exitCode ?? 'unknown'}) before the app answered at ${url}`,
+          );
+        }
+      }
       await new Promise((r) => setTimeout(r, intervalMs));
     }
   }

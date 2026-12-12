@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { isMainModule } from '../src/cli.mjs';
 import { configPath } from '../src/config.mjs';
-import { buildDockerRunArgs } from '../src/docker.mjs';
+import { buildDockerRunArgs, containerState, waitForHealth } from '../src/docker.mjs';
 import { parseEnvExampleNames, sandboxEnv } from '../src/env.mjs';
 import { pairAgent, validatePairCode, validateServerUrl } from '../src/pair.mjs';
 import { isExcludedPath, runSandbox, stageRepo } from '../src/run.mjs';
@@ -168,4 +168,22 @@ test('isMainModule matches Windows and POSIX entry paths', () => {
   assert.equal(isMainModule('file:///home/u/cli.mjs', '/home/u/cli.mjs'), true);
   assert.equal(isMainModule('file:///home/u/cli.mjs', '/home/u/other.mjs'), false);
   assert.equal(isMainModule('file:///home/u/cli.mjs', undefined), false);
+});
+
+test('waitForHealth fails fast when the container exits (no full timeout wait)', async () => {
+  const started = Date.now();
+  await assert.rejects(
+    waitForHealth('http://127.0.0.1:4173/', {
+      timeoutMs: 120_000, intervalMs: 10,
+      fetchImpl: async () => { throw new Error('connect ECONNREFUSED'); },
+      checkAlive: async () => ({ running: false, exitCode: '1' }),
+    }),
+    /container exited \(code 1\)/,
+  );
+  assert.ok(Date.now() - started < 5_000, 'must not wait the health timeout');
+  // A flaky inspect is "unknown", never a false exit.
+  const unknown = await containerState(async () => ({ code: 1, stdout: '', stderr: 'x', error: null }), 'c1');
+  assert.equal(unknown.running, true);
+  const exited = await containerState(async () => ({ code: 0, stdout: 'false 1\n', stderr: '', error: null }), 'c1');
+  assert.deepEqual(exited, { running: false, exitCode: '1' });
 });

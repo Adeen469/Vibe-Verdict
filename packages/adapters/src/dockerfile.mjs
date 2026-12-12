@@ -149,6 +149,17 @@ export function planFor(detection, pkg = {}, fileList = [], options = {}) {
     `FROM ${isWorker ? WORKER_IMAGE : NODE_IMAGE}`,
     'WORKDIR /app',
   ];
+  if (isWorker) {
+    // node:22-slim ships without CA certificates, and workerd refuses to
+    // start ("No CA certificates were loaded from the system" — Bilal's
+    // first real Worker sandbox run, 2026-12-12). Install them at build
+    // time (build already needs network for npm install); nothing about
+    // the runtime caps changes.
+    lines.push(
+      'RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates' +
+      ' && rm -rf /var/lib/apt/lists/*',
+    );
+  }
   if (appDir) {
     // Monorepo: copy everything first (workspace install needs every
     // member manifest; sibling packages may be imported at build time).
@@ -175,7 +186,13 @@ export function planFor(detection, pkg = {}, fileList = [], options = {}) {
     `ENV PORT=${INTERNAL_PORT}`,
     'ENV HOST=0.0.0.0',
     'ENV HOME=/tmp',
-    ...(isWorker ? ['ENV WRANGLER_SEND_METRICS=false'] : []),
+    ...(isWorker ? [
+      'ENV WRANGLER_SEND_METRICS=false',
+      // wrangler/miniflare config + cache under tmpfs HOME, not the
+      // read-only rootfs.
+      'ENV XDG_CONFIG_HOME=/tmp/.config',
+      'ENV XDG_CACHE_HOME=/tmp/.cache',
+    ] : []),
     `EXPOSE ${INTERNAL_PORT}`,
     // Non-root inside the container; combined with --cap-drop=ALL,
     // --read-only and no-new-privileges at run time.
@@ -190,9 +207,15 @@ export function planFor(detection, pkg = {}, fileList = [], options = {}) {
     buildCommand,
     dockerfile: lines.join('\n'),
     appDir,
-    // wrangler dev writes its bundle/state under .wrangler in the app dir;
-    // the rootfs is read-only, so that one path gets a tmpfs.
-    tmpfs: isWorker ? [`/app/${appDir ? `${appDir}/` : ''}.wrangler`] : [],
+    // wrangler dev writes its bundle/state under .wrangler in the app dir
+    // and miniflare mkdirs node_modules/.mf (app dir and/or hoisted root);
+    // the rootfs is read-only, so exactly those paths get a tmpfs
+    // (Bilal's run died on mkdir '/app/apps/web/node_modules/.mf').
+    tmpfs: isWorker ? [...new Set([
+      `/app/${appDir ? `${appDir}/` : ''}.wrangler`,
+      `/app/${appDir ? `${appDir}/` : ''}node_modules/.mf`,
+      '/app/node_modules/.mf',
+    ])] : [],
     // First wrangler/Next boot bundles the app; give health more room.
     healthTimeoutMs: isWorker ? 120_000 : stack === 'next' ? 90_000 : 60_000,
     blockedReason: null,

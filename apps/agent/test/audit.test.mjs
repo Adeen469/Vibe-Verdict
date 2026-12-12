@@ -28,7 +28,7 @@ const CLEAN = {
 
 const DIRTY = {
   '.env': 'API_KEY=supersecretvalue\n',
-  'index.js': 'const key = "sk-12345678901234567890123456789012";\n',
+  'index.js': `const key = "${'sk-' + 'aB3xK9mQ7zR2wT5yU8iO1pL4sD6fG0hJ'}";\n`,
   'package.json': JSON.stringify({}),
 };
 
@@ -67,13 +67,14 @@ test('static audit: dirty fixture is critical (.env + secret), values never echo
   assert.ok(findings.some((f) => f.severity === 'critical' && f.title === 'Possible secret in index.js'));
   assert.ok(findings.some((f) => f.title === 'No .gitignore'));
   assert.ok(findings.some((f) => f.title === 'No test script'));
-  assert.ok(!JSON.stringify(findings).includes('sk-1234'), 'secret value must not appear');
+  assert.ok(!JSON.stringify(findings).includes('aB3xK9'), 'secret value must not appear');
   assert.ok(!JSON.stringify(findings).includes('supersecretvalue'));
 });
 
 test('scoring: same thresholds as the web (85+ Ready, 60-84 Needs Work, <60 / Critical = Do Not Launch)', () => {
-  assert.deepEqual(scoreCategories([]).verdict, 'Ready');
-  assert.equal(scoreCategories([]).score, 100);
+  // No findings at all: every category is Untested (no score), never a
+  // fake 100/100 Ready.
+  assert.ok(scoreCategories([]).categories.every((c) => c.score === null && c.untestedOnly));
   assert.equal(scoreCategories([{ category: 'Security', severity: 'critical', title: 'x', evidence: '', fix: '' }]).verdict, 'Do Not Launch');
   const highs = ['Security', 'Functional', 'Endpoint Security', 'Performance'].map((c) => (
     { category: c, severity: 'high', title: `bad ${c}`, evidence: '', fix: '' }));
@@ -240,4 +241,52 @@ test('cloneRepo: private clone retries with the linked GitHub token, in memory o
   assert.ok(!seenUrls[0].includes('ghp_'), 'first clone must not carry a token');
   assert.ok(seenUrls[1].includes('ghp_testtoken1234567890'), 'retry uses the token in the URL');
   assert.ok(!logs.join('\n').includes('ghp_testtoken'), 'token must never be logged');
+});
+
+test('static audit: fake test/dummy credentials are one low, never critical', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'vv-audit-fixtures-'));
+  writeRepo(repo, {
+    ...CLEAN,
+    'test/auth.test.js': 'const env = { APP_SECRET: "test-secret-value-1234567890", password: "correct horse battery" };\n',
+    'src/services.js': 'export const env = { POSTGRES_PASSWORD: "vibe-sandbox-only" };\n',
+    'test/keys.test.js': 'const k = "sk-12345678901234567890123456789012";\n',
+  });
+  const { findings } = runStaticAudit(repo, { log: () => {} });
+  assert.ok(!findings.some((f) => f.severity === 'critical'), JSON.stringify(findings));
+  const low = findings.find((f) => f.title.startsWith('Test/dummy credential'));
+  assert.ok(low && low.severity === 'low');
+  assert.match(low.evidence, /3 file\(s\)/);
+});
+
+test('static audit: real-format secret in a TEST file still flags critical', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'vv-audit-real-test-'));
+  writeRepo(repo, {
+    ...CLEAN,
+    // Assembled at runtime: this file must not carry a literal live key.
+    'test/leak.test.js': `const k = "${'sk_live_' + 'aB3xK9mQ7zR2wT5yU8iO1pL4'}";\n`,
+    'test/token.test.js': `const t = "${'ghp_' + 'aB3xK9mQ7zR2wT5yU8iO1pL4sD6fG0hJ2k'}";\n`,
+  });
+  const { findings } = runStaticAudit(repo, { log: () => {} });
+  assert.ok(findings.some((f) => f.severity === 'critical' && f.title.includes('test/leak.test.js')));
+  assert.ok(findings.some((f) => f.severity === 'critical' && f.title.includes('test/token.test.js')));
+});
+
+test('scoring: Untested-only categories get no score and do not inflate the overall', () => {
+  const { categories, score } = scoreCategories([
+    { category: 'Security', severity: 'pass', title: 'ok', evidence: '', fix: '' },
+    { category: 'Functional', severity: 'untested', title: 'Sandbox tests not run', evidence: 'Untested: x', fix: '' },
+    { category: 'Performance', severity: 'untested', title: 'Load not run', evidence: 'Untested: x', fix: '' },
+  ]);
+  const functional = categories.find((c) => c.name === 'Functional');
+  assert.equal(functional.score, null);
+  assert.equal(functional.untestedOnly, true);
+  assert.equal(categories.find((c) => c.name === 'Security').score, 100);
+  assert.equal(score, 100); // only scored categories count
+  const text = renderTerminalReport({
+    target: 'octo/sample', generatedAt: '2026-12-12T00:00:00.000Z',
+    score, verdict: 'Ready', categories,
+    findings: [{ category: 'Functional', severity: 'untested', title: 'Sandbox tests not run', evidence: 'Untested: x', fix: '' }],
+    limits: [],
+  });
+  assert.match(text, /Functional - Untested \(no score\)/);
 });

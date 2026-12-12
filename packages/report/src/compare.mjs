@@ -63,7 +63,7 @@ export function compareReports(previous, current) {
 
   const prevCats = new Map((previous?.categories ?? []).map((c) => [c.name, c.score]));
   const categoryDeltas = (current?.categories ?? [])
-    .filter((c) => prevCats.has(c.name))
+    .filter((c) => prevCats.has(c.name) && typeof c.score === "number" && typeof prevCats.get(c.name) === "number")
     .map((c) => ({
       name: c.name,
       previous: prevCats.get(c.name),
