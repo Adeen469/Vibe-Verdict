@@ -103,7 +103,7 @@ async function d1Issue(db: D1Like, p: Pending, now: number): Promise<void> {
   await db.prepare(
     `INSERT INTO device_codes
        (device_code_hash,user_code_hash,ip_hash,user_id,authorized,expires_at,last_polled_at,polls,created_at)
-     VALUES (?,?,?,?,0,?,NULL,0,?)`,
+     VALUES (?,?,?,NULL,0,?,NULL,0,?)`,
   ).bind(p.deviceHash, p.userHash, p.ipHash,
     new Date(p.expires).toISOString(), new Date(now).toISOString()).run();
 }

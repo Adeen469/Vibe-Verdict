@@ -45,6 +45,15 @@ const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =
     status, headers: { "content-type": "application/json", "cache-control": "no-store", ...extra },
   }));
 
+/** Safe server-side diagnostic for device-flow failures: error class +
+ *  message with any long hex (code/token hashes) redacted. Never logs
+ *  codes, tokens, or secrets. Visible in `wrangler tail` / dashboard logs. */
+function logDeviceError(stage: string, e: unknown) {
+  const msg = (e instanceof Error ? `${e.name}: ${e.message}` : String(e))
+    .replace(/[0-9a-f]{32,}/gi, "<redacted>").slice(0, 300);
+  console.error(`device-auth ${stage} failed: ${msg}`);
+}
+
 /** Strict validation: exact keys, typed, length-capped. */
 export function parseAuditRequest(body: unknown):
   { kind: "url" | "repo"; target: string; turnstileToken?: string } {
@@ -319,6 +328,7 @@ export default {
       } catch (e) {
         if (e instanceof TooManyDeviceCodes)
           return json({ error: e.message }, 429);
+        logDeviceError("code", e);
         await captureError(env, e, "device-code");
         return json({ error: "Could not issue a login code" }, 502);
       }
@@ -355,6 +365,7 @@ export default {
       } catch (e) {
         if (e instanceof Error && /too large/.test(e.message))
           return json({ error: "Invalid request" }, 400);
+        logDeviceError("authorize", e);
         await captureError(env, e, "device-authorize");
         return json({ error: "Could not authorize this device" }, 502);
       }
@@ -383,7 +394,8 @@ export default {
         // The device code / agent token are never logged.
         const agentToken = await issueAgentTokenForDevice(env, poll.userId);
         return json({ agent_token: agentToken, token_type: "Bearer" });
-      } catch {
+      } catch (e) {
+        logDeviceError("token", e);
         return json({ error: "invalid_grant" }, 400);
       }
     }

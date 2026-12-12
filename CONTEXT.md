@@ -573,3 +573,31 @@ lighter (#fcf9f0 -> #fdfcf7, card #fffdf6 -> #fffefb); logo design UNCHANGED
   starts a fresh flow. Still to verify on Bilal's machine: real
   Google/GitHub device login, real Docker audit with the spinner
   visible, and the PDF. Pushed 2026-12-12 after Bilal's approval.
+- Device-login 502 fix 2026-12-12 (Bilal live test; pushed 2026-12-12
+  after his approval "ha krde"; migration 0005 run by Bilal
+  2026-12-12, all 6 single D1 queries):
+  after he ran migration 0005, `vibe-agent login` failed HTTP 502
+  "Could not issue a login code" every time. Root cause:
+  `d1Issue` INSERT in apps/web/src/device-auth.ts had 6 `?`
+  placeholders but only 5 binds (user_id value missing), so real D1
+  rejected it (wrong number of parameter bindings); before 0005 the
+  in-memory fallback masked it (codes then died across isolates).
+  Fix: user_id is now literal NULL in the INSERT. Regression test:
+  faithful D1 mock in apps/web/test/device-auth.test.ts enforcing
+  placeholder/bind parity + real device_codes/device_authorizations
+  rows, issue -> pending -> authorize -> authorized -> single-use and
+  pending-cap; old SQL fails those 2 tests, fixed SQL passes.
+  Device-flow 502 paths now also log a safe diagnostic server-side
+  (logDeviceError in index.ts: stage + error name/message, long hex
+  redacted; no codes/tokens/secrets) for wrangler tail/dashboard logs.
+  Tests 231/231 (web 126, agent 56, adapters 21, test-runners 16,
+  report 12), lint + typecheck pass. No agent change, zip unchanged.
+  Pushed 2026-12-12 after Bilal's approval. He retests:
+  login -> authorize in browser -> whoami -> second login
+  ("Already logged in") -> logout.
+  Turnstile check same day: still live on email signup/login/
+  forgot/resend (verifyTurnstile -> siteverify in index.ts) with the
+  widget on the landing auth form; dashboard "siteverify isn't being
+  called" warning is just no recent email-auth submissions (Google/
+  GitHub/device login don't use it). Keep widget + secrets; do not
+  use "Fix with Spin".

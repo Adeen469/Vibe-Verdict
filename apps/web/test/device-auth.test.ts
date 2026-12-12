@@ -338,3 +338,118 @@ describe("GET /api/agent/github-token", () => {
     expect(((await r.json()) as { token: string }).token).toBe("gho_testtoken123");
   });
 });
+
+describe("device flow against D1 schema (migration 0005, faithful mock)", () => {
+  // Regression: d1Issue's INSERT had 6 placeholders but only 5 binds
+  // (user_id missing), so real D1 rejected every issue with 502 after
+  // migration 0005 was applied. The old mock accepted any bind count.
+  // This mock enforces placeholder/bind parity like D1 does and keeps
+  // real rows for device_codes / device_authorizations.
+  function d1Mock() {
+    type Row = Record<string, unknown>;
+    const codes = new Map<string, Row>();
+    const auths = new Map<string, Row>();
+    const db = {
+      prepare: (sql: string) => ({
+        bind: (...v: unknown[]) => {
+          const want = (sql.match(/\?/g) ?? []).length;
+          if (v.length !== want)
+            throw new Error(
+              `D1_ERROR: Wrong number of parameter bindings for SQL query. Expected ${want}, got ${v.length}.`);
+          const run = async () => {
+            if (sql.startsWith("DELETE FROM device_codes WHERE expires_at<")) {
+              for (const [k, r] of codes)
+                if (String(r.expires_at) < String(v[0])) codes.delete(k);
+            } else if (sql.startsWith("INSERT INTO device_codes")) {
+              const [dh, uh, ih, exp, created] = v as string[];
+              if (codes.has(dh)) throw new Error("D1_ERROR: UNIQUE constraint failed: device_codes.device_code_hash");
+              for (const r of codes.values())
+                if (r.user_code_hash === uh)
+                  throw new Error("D1_ERROR: UNIQUE constraint failed: device_codes.user_code_hash");
+              codes.set(dh, { device_code_hash: dh, user_code_hash: uh, ip_hash: ih,
+                user_id: null, authorized: 0, expires_at: exp,
+                last_polled_at: null, polls: 0, created_at: created });
+            } else if (sql.startsWith("DELETE FROM device_codes WHERE device_code_hash=?")) {
+              codes.delete(String(v[0]));
+            } else if (sql.startsWith("INSERT INTO device_authorizations")) {
+              const [dh, uid, at, exp] = v as string[];
+              auths.set(dh, { device_code_hash: dh, user_id: uid,
+                authorized_at: at, expires_at: exp });
+            } else if (sql.startsWith("DELETE FROM device_authorizations")) {
+              auths.delete(String(v[0]));
+            } else if (sql.startsWith("UPDATE device_codes SET last_polled_at")) {
+              const r = codes.get(String(v[2]));
+              if (r) { r.last_polled_at = v[0]; r.polls = v[1]; }
+            } else throw new Error("mock: unexpected run SQL: " + sql);
+            return {};
+          };
+          const first = async () => {
+            if (sql.includes("COUNT(*)")) {
+              let n = 0;
+              for (const r of codes.values())
+                if (r.ip_hash === v[0] && String(r.expires_at) > String(v[1])) n++;
+              return { n };
+            }
+            if (sql.includes("FROM device_codes") && sql.includes("user_code_hash=?")) {
+              for (const r of codes.values())
+                if (r.user_code_hash === v[0] && r.authorized === 0 &&
+                    String(r.expires_at) > String(v[1]))
+                  return { device_code_hash: r.device_code_hash, expires_at: r.expires_at };
+              return null;
+            }
+            if (sql.includes("FROM device_authorizations")) {
+              const r = auths.get(String(v[0]));
+              return r ? { user_id: r.user_id, expires_at: r.expires_at } : null;
+            }
+            if (sql.includes("FROM device_codes WHERE device_code_hash=?")) {
+              const r = codes.get(String(v[0]));
+              return r ? { expires_at: r.expires_at,
+                last_polled_at: r.last_polled_at, polls: r.polls } : null;
+            }
+            throw new Error("mock: unexpected first SQL: " + sql);
+          };
+          return { run, first, all: async () => ({ results: [] }) };
+        },
+      }),
+    };
+    return { db: db as unknown as D1Like, codes, auths };
+  }
+
+  it("issue -> pending -> authorize -> authorized -> single-use, all on D1 rows", async () => {
+    const { db, codes, auths } = d1Mock();
+    const env = { DB: db } as Env;
+    const t0 = Date.now();
+    const d = await issueDeviceCodeFor(env, "https://site.example", ip(), t0);
+    expect(d.user_code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(codes.size).toBe(1); // row actually landed in D1, not memory
+    const row = [...codes.values()][0];
+    expect(row.user_id).toBeNull();
+    expect(row.authorized).toBe(0);
+    expect(JSON.stringify(row)).not.toContain(d.device_code);
+    expect(JSON.stringify(row)).not.toContain(d.user_code);
+    expect(await pollDeviceTokenFor(env, d.device_code, t0))
+      .toEqual({ status: "pending" });
+    expect(await authorizeDeviceCodeFor(env, d.user_code, "user-1", t0 + 6000))
+      .toBe(true);
+    expect(codes.size).toBe(0);
+    expect(auths.size).toBe(1);
+    expect(await pollDeviceTokenFor(env, d.device_code, t0 + 11000))
+      .toEqual({ status: "authorized", userId: "user-1" });
+    expect(auths.size).toBe(0);
+    expect(await pollDeviceTokenFor(env, d.device_code, t0 + 12000))
+      .toEqual({ status: "invalid" });
+  });
+
+  it("wrong user code on D1 path is rejected, pending cap counts D1 rows", async () => {
+    const { db } = d1Mock();
+    const env = { DB: db } as Env;
+    const t0 = Date.now();
+    const oneIp = ip();
+    for (let i = 0; i < 5; i++)
+      await issueDeviceCodeFor(env, "https://site.example", oneIp, t0);
+    await expect(issueDeviceCodeFor(env, "https://site.example", oneIp, t0))
+      .rejects.toThrow(/Too many pending/);
+    expect(await authorizeDeviceCodeFor(env, "ZZZZ-9999", "user-1", t0))
+      .toBe(false);
+  });
+});
