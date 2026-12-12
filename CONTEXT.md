@@ -634,3 +634,28 @@ lighter (#fcf9f0 -> #fdfcf7, card #fffdf6 -> #fffefb); logo design UNCHANGED
   (embedded + .sha256 + landing match). Bilal retest after push:
   re-download agent, audit adeen469/vibe-verdict again — Worker sandbox
   should start (or fail fast with clean logs), no false criticals, PDF.
+- Slow Worker image build fixed 2026-12-12, pushed 2026-12-12 after Bilal's approval "ha" (Bilal
+  retest: spinner 907s and still building; previous build 139s): the
+  apt-get ca-certificates install hung on apt mirrors. Worker Dockerfile
+  now writes the CA bundle from Node's bundled Mozilla roots
+  (tls.rootCertificates) to /etc/ssl/certs/ca-certificates.crt with
+  SSL_CERT_FILE set — zero network, no apt. npm installs use a BuildKit
+  cache mount for the download cache only (tarballs integrity-checked
+  against the lockfile; no repo files/env; image/container still removed
+  after every audit) so repeat audits skip re-downloading deps. Build
+  progress honesty: spinner warns "taking unusually long" at 180s and
+  the build is stopped at a 480s cap with a clean reason; execCapture
+  timeout now resolves even if killing the docker CLI never closes it
+  (Windows). Agent tests 62/62 incl. new timeout tests; adapters test
+  updated for no-apt/cert bundle/cache mount (one regex fixed after a
+  first run, re-run pending). Workerd accepted the generated bundle
+  locally (wrangler dev health 200 with SSL_CERT_FILE pointing at it).
+  Verification completed locally 2026-12-12: lint + typecheck pass,
+  test:all 237/237 (web 126, agent 62, adapters 21, test-runners 16,
+  report 12). Agent zip rebuilt 84,979 bytes, SHA-256
+  0c7020a9e03cdcbe2bdc64b29c270687ab3bc5e80a40af9ffeaf014b2cf36b72
+  (embedded copy decoded + .sha256 file + landing checksum all match;
+  zip contains no-apt rootCertificates Dockerfile). STILL PENDING:
+  Bilal push approval, then real Docker build timing on his machine
+  (VM has no Docker) — expect roughly the previous ~139s or less on
+  repeat audits thanks to the npm cache mount, with a hard 480s cap.

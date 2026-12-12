@@ -18,6 +18,13 @@ import { createProgress } from './progress.mjs';
 
 const EXCLUDED_DIRS = new Set(['.git', 'node_modules', '.next', 'dist', 'build', '.turbo', '.cache', '.wrangler']);
 
+// Image build budget: a healthy build is ~2-3 min (Bilal's first was
+// 139s). Past BUILD_WARN_MS the spinner says so honestly; at
+// BUILD_TIMEOUT_MS the build is stopped with a clean reason instead of
+// spinning forever (the apt-get hang ran past 907s on 2026-12-12).
+export const BUILD_WARN_MS = 180_000;
+export const BUILD_TIMEOUT_MS = 480_000;
+
 /** Paths that must never be copied into the sandbox build context. */
 export function isExcludedPath(relPath, isDirectory) {
   const parts = relPath.split(/[\\/]/);
@@ -88,6 +95,8 @@ export async function runSandbox({
   log = console.log,
   onReady = null,
   progress = null,
+  buildTimeoutMs = BUILD_TIMEOUT_MS,
+  buildWarnMs = BUILD_WARN_MS,
 } = {}) {
   const repoDir = resolve(repoPath ?? '');
   if (!repoPath || !existsSync(repoDir) || !statSync(repoDir).isDirectory()) {
@@ -142,15 +151,28 @@ export async function runSandbox({
     log('Building sandbox image (caps: 2 CPU, 4g RAM, 256 PIDs, read-only rootfs)...');
     const buildProgress = progress ?? createProgress();
     buildProgress?.start('Building sandbox image (pulling base image, installing deps)...');
+    const warnTimer = setTimeout(() => {
+      buildProgress?.update(
+        'Building sandbox image — taking unusually long (slow network?); ' +
+        `will stop at ${Math.round(buildTimeoutMs / 1000)}s...`);
+    }, buildWarnMs);
     let build;
     try {
       build = await exec(
         'docker',
         buildDockerBuildArgs({ image, dockerfilePath: join(stagingDir, 'Dockerfile'), contextDir: stagingDir }),
-        { timeoutMs: 600_000 },
+        { timeoutMs: buildTimeoutMs },
       );
     } finally {
+      clearTimeout(warnTimer);
       buildProgress?.stop();
+    }
+    if (build.timedOut) {
+      throw new Error(
+        `Docker image build timed out after ${Math.round(buildTimeoutMs / 1000)}s and was stopped. ` +
+        'This usually means a very slow network (base image / dependency download) ' +
+        'or a hung build step. Check your connection and Docker Desktop, then re-run — ' +
+        'already-downloaded layers/packages are cached, so the retry is faster.');
     }
     if (build.error || build.code !== 0) {
       // Buildkit writes progress to stderr and the error can be in either

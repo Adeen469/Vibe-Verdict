@@ -47,28 +47,58 @@ export function buildDockerBuildArgs({ image, dockerfilePath, contextDir }) {
   return ['build', '--tag', image, '--file', dockerfilePath, contextDir];
 }
 
-/** Run a command, capturing output. Never throws on nonzero exit. */
-export function execCapture(cmd, args, { timeoutMs = 120_000, env } = {}) {
+/**
+ * Run a command, capturing output. Never throws on nonzero exit.
+ * On timeout the child is killed AND the promise resolves after a short
+ * grace period even if 'close' never fires — killing the `docker` CLI on
+ * Windows does not reliably end the wait (Bilal's build spinner ran to
+ * 907s although the build timeout was 600s), so the timeout must not
+ * depend on the child cooperating. Result then has timedOut: true.
+ */
+export function execCapture(cmd, args, { timeoutMs = 120_000, env, killGraceMs = 5_000 } = {}) {
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
     let child;
+    let settled = false;
+    const done = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(graceTimer);
+      resolve(result);
+    };
     try {
       child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...(env ? { env } : {}) });
     } catch (err) {
-      resolve({ code: null, stdout, stderr, error: err });
+      resolve({ code: null, stdout, stderr, error: err, timedOut: false });
       return;
     }
-    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    let graceTimer = null;
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch { /* already gone */ }
+      graceTimer = setTimeout(() => {
+        done({
+          code: null, stdout, stderr, timedOut: true,
+          error: new Error(`command timed out after ${Math.round(timeoutMs / 1000)}s`),
+        });
+      }, killGraceMs);
+    }, timeoutMs);
     child.stdout.on('data', (d) => { if (stdout.length < 1_000_000) stdout += d; });
     child.stderr.on('data', (d) => { if (stderr.length < 1_000_000) stderr += d; });
     child.on('error', (err) => {
-      clearTimeout(timer);
-      resolve({ code: null, stdout, stderr, error: err });
+      done({ code: null, stdout, stderr, error: err, timedOut: false });
     });
     child.on('close', (code) => {
-      clearTimeout(timer);
-      resolve({ code, stdout, stderr, error: null });
+      // If we already passed the timeout, report it as a timeout even
+      // though the kill produced a close event.
+      const timedOut = graceTimer !== null;
+      done({
+        code: timedOut ? null : code, stdout, stderr, timedOut,
+        error: timedOut
+          ? new Error(`command timed out after ${Math.round(timeoutMs / 1000)}s`)
+          : null,
+      });
     });
   });
 }

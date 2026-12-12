@@ -104,3 +104,34 @@ test('runSandbox: spinner is emitted during a slow Docker build and the build ti
   assert.match(spinnerText, /\(0s\)/); // ticked during the 600ms build
   assert.match(logs.join('\n'), /Sandbox image built in \d+s\./);
 });
+
+test('runSandbox: unusually-long build warns, then times out with a clean reason', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'vv-build-timeout-'));
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({
+    name: 'app', main: 'server.js', dependencies: { express: '4' },
+  }));
+  writeFileSync(join(dir, 'package-lock.json'), '{}');
+  writeFileSync(join(dir, 'server.js'), 'require("express")().listen(3000);');
+  const out = [];
+  const spinner = new Progress({ write: (s) => out.push(s), enabled: true, intervalMs: 20 });
+  const fakeExec = async (cmd, args, opts) => {
+    if (args[0] === '--version') return { code: 0, stdout: 'Docker version 27', stderr: '', error: null };
+    if (args[0] === 'info') return { code: 0, stdout: '27', stderr: '', error: null };
+    if (args[0] === 'build') {
+      assert.equal(opts.timeoutMs, 300); // the cap is passed to the build
+      await new Promise((r) => setTimeout(r, 300));
+      return { code: null, stdout: '', stderr: '', timedOut: true,
+        error: new Error('command timed out after 0s') };
+    }
+    return { code: 0, stdout: '', stderr: '', error: null };
+  };
+  await assert.rejects(
+    runSandbox({
+      repoPath: dir, checkOnly: true, exec: fakeExec, progress: spinner,
+      buildTimeoutMs: 300, buildWarnMs: 50,
+      fetchImpl: async () => ({ status: 200 }), log: () => {},
+    }),
+    /Docker image build timed out after 0s and was stopped/,
+  );
+  assert.match(out.join(''), /taking unusually long/);
+});

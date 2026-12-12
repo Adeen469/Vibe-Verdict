@@ -104,7 +104,7 @@ test('run with fake Docker: monorepo builds chosen app, logs choice, dummy env o
   assert.equal(result.appDir, 'apps/web');
   assert.match(result.detail, /Monorepo \(npm\/yarn workspaces\): ran apps\/web/);
   assert.match(logs.join('\n'), /Chosen app: apps\/web/);
-  assert.match(dockerfile, /RUN npm ci --ignore-scripts/);
+  assert.match(dockerfile, /RUN --mount=type=cache,target=\/tmp\/\.npm-cache npm ci --ignore-scripts/);
   assert.match(dockerfile, /WORKDIR \/app\/apps\/web/);
   const runCall = calls.find((c) => c[1] === 'run');
   assert.ok(runCall.includes('API_KEY=dummy-not-a-real-secret')); // app .env.example, dummy

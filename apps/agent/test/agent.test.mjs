@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { isMainModule } from '../src/cli.mjs';
 import { configPath } from '../src/config.mjs';
-import { buildDockerRunArgs, containerState, waitForHealth } from '../src/docker.mjs';
+import { buildDockerRunArgs, containerState, execCapture, waitForHealth } from '../src/docker.mjs';
 import { parseEnvExampleNames, sandboxEnv } from '../src/env.mjs';
 import { pairAgent, validatePairCode, validateServerUrl } from '../src/pair.mjs';
 import { isExcludedPath, runSandbox, stageRepo } from '../src/run.mjs';
@@ -186,4 +186,20 @@ test('waitForHealth fails fast when the container exits (no full timeout wait)',
   assert.equal(unknown.running, true);
   const exited = await containerState(async () => ({ code: 0, stdout: 'false 1\n', stderr: '', error: null }), 'c1');
   assert.deepEqual(exited, { running: false, exitCode: '1' });
+});
+
+test('execCapture timeout resolves as timedOut instead of hanging (907s build regression)', async () => {
+  const started = Date.now();
+  const result = await execCapture(
+    process.execPath,
+    ['-e', 'setTimeout(() => {}, 60_000)'],
+    { timeoutMs: 100, killGraceMs: 100 },
+  );
+  assert.equal(result.timedOut, true);
+  assert.match(result.error.message, /timed out/);
+  assert.ok(Date.now() - started < 5_000, 'timeout must end the wait promptly');
+  const ok = await execCapture(process.execPath, ['-e', 'console.log("hi")'], { timeoutMs: 5_000 });
+  assert.equal(ok.code, 0);
+  assert.equal(ok.timedOut, false);
+  assert.match(ok.stdout, /hi/);
 });

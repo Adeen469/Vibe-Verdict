@@ -32,7 +32,7 @@ test('npm workspaces: picks apps/web (next), skips packages/ui library, root ins
   assert.equal(r.detection.stack, 'next');
   assert.match(r.monorepo.skipped[0].why, /library/);
   const p = plan(r);
-  assert.match(p.dockerfile, /COPY \. \.\nRUN npm ci --ignore-scripts/);
+  assert.match(p.dockerfile, /COPY \. \.\nRUN --mount=type=cache,target=\/tmp\/\.npm-cache npm ci --ignore-scripts --cache \/tmp\/\.npm-cache/);
   assert.match(p.dockerfile, /ENV PATH=\/app\/apps\/web\/node_modules\/\.bin:\/app\/node_modules\/\.bin:\$PATH/);
   assert.match(p.dockerfile, /WORKDIR \/app\/apps\/web\nRUN npm run build/);
   // PATH-resolved binary (app .bin or hoisted root .bin), never npx/network.
@@ -87,7 +87,7 @@ test('conventional apps/* without workspaces: app installs its own deps', () => 
   assert.equal(r.mode, 'monorepo');
   assert.equal(r.workspace, false);
   assert.equal(r.installDir, 'apps/web');
-  assert.match(plan(r).dockerfile, /RUN cd apps\/web && npm ci --ignore-scripts/);
+  assert.match(plan(r).dockerfile, /RUN --mount=type=cache,target=\/tmp\/\.npm-cache cd apps\/web && npm ci --ignore-scripts/);
 });
 
 test('workspace root with orchestration scripts is never plain node (Vibe Verdict regression)', () => {
@@ -115,7 +115,9 @@ test('workspace root with orchestration scripts is never plain node (Vibe Verdic
   assert.equal(p.startCommand,
     'wrangler dev --local --port 3000 --ip 0.0.0.0 --persist-to /tmp/wrangler-state');
   assert.deepEqual(p.tmpfs, ['/app/apps/web/.wrangler', '/app/apps/web/node_modules/.mf', '/app/node_modules/.mf']);
-  assert.match(p.dockerfile, /apt-get install -y --no-install-recommends ca-certificates/); // workerd TLS needs CA certs (slim has none)
+  assert.ok(!p.dockerfile.includes('apt-get')); // no apt: it hung 15+ min on Bilal's machine
+  assert.match(p.dockerfile, /\/etc\/ssl\/certs\/ca-certificates\.crt.*rootCertificates/); // CA bundle from Node's Mozilla roots, zero network
+  assert.match(p.dockerfile, /ENV SSL_CERT_FILE=\/etc\/ssl\/certs\/ca-certificates\.crt/);
   assert.match(p.dockerfile, /XDG_CONFIG_HOME=\/tmp\/.config/);
   assert.ok(!p.dockerfile.includes('node index.js'));
 });

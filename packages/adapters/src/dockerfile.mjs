@@ -47,7 +47,23 @@ function installCommand(packageManager, hasLockfile) {
       ? 'corepack enable && yarn install --frozen-lockfile --ignore-scripts'
       : 'corepack enable && yarn install --ignore-scripts';
   }
-  return hasLockfile ? 'npm ci --ignore-scripts' : 'npm install --ignore-scripts';
+  // BuildKit cache mount for the npm download cache only: repeat audits
+  // reuse already-downloaded package tarballs (integrity-checked against
+  // the lockfile by npm) instead of re-downloading every dependency when
+  // the COPY layer changes. The cache holds no repo files and no env; the
+  // sandbox image/container are still removed after every audit.
+  return hasLockfile
+    ? 'npm ci --ignore-scripts --cache /tmp/.npm-cache'
+    : 'npm install --ignore-scripts --cache /tmp/.npm-cache';
+}
+
+/** RUN line for the dependency install, with the npm cache mount for npm. */
+function installRunLine(packageManager, hasLockfile, installDir = '') {
+  const mount = packageManager === 'npm'
+    ? '--mount=type=cache,target=/tmp/.npm-cache '
+    : '';
+  const cmd = installCommand(packageManager, hasLockfile);
+  return installDir ? `RUN ${mount}cd ${installDir} && ${cmd}` : `RUN ${mount}${cmd}`;
 }
 
 function runScriptCommand(packageManager, script) {
@@ -152,21 +168,25 @@ export function planFor(detection, pkg = {}, fileList = [], options = {}) {
   if (isWorker) {
     // node:22-slim ships without CA certificates, and workerd refuses to
     // start ("No CA certificates were loaded from the system" — Bilal's
-    // first real Worker sandbox run, 2026-12-12). Install them at build
-    // time (build already needs network for npm install); nothing about
-    // the runtime caps changes.
+    // first real Worker sandbox run, 2026-12-12). The first fix used
+    // apt-get, which then hung for 15+ minutes on apt mirrors on Bilal's
+    // machine (2026-12-12 retest, spinner at 907s). Instead write the CA
+    // bundle from Node's own bundled Mozilla roots (tls.rootCertificates,
+    // as fresh as the base image): zero network, runs in well under a
+    // second, and lands at the exact path workerd loads by default
+    // (/etc/ssl/certs/ca-certificates.crt; SSL_CERT_FILE is also set
+    // below). This runs only Node's standard library — no repo code.
     lines.push(
-      'RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates' +
-      ' && rm -rf /var/lib/apt/lists/*',
+      'RUN mkdir -p /etc/ssl/certs && node -e "require(\'fs\').writeFileSync(' +
+      '\'/etc/ssl/certs/ca-certificates.crt\', ' +
+      'require(\'tls\').rootCertificates.join(\'\\n\') + \'\\n\')"',
     );
   }
   if (appDir) {
     // Monorepo: copy everything first (workspace install needs every
     // member manifest; sibling packages may be imported at build time).
     lines.push('COPY . .');
-    lines.push(installDir
-      ? `RUN cd ${installDir} && ${installCommand(packageManager, hasLockfile)}`
-      : `RUN ${installCommand(packageManager, hasLockfile)}`);
+    lines.push(installRunLine(packageManager, hasLockfile, installDir));
     lines.push(`ENV PATH=/app/${appDir}/node_modules/.bin:/app/node_modules/.bin:$PATH`);
   } else {
     lines.push(
@@ -174,7 +194,7 @@ export function planFor(detection, pkg = {}, fileList = [], options = {}) {
       // Lockfiles are copied when present in the staging context; the glob
       // keeps the build working when a repo has none.
       'COPY package-lock.json* pnpm-lock.yaml* yarn.lock* ./',
-      `RUN ${installCommand(packageManager, hasLockfile)}`,
+      installRunLine(packageManager, hasLockfile),
       'COPY . .',
     );
   }
@@ -187,6 +207,8 @@ export function planFor(detection, pkg = {}, fileList = [], options = {}) {
     'ENV HOST=0.0.0.0',
     'ENV HOME=/tmp',
     ...(isWorker ? [
+      // Point workerd/OpenSSL at the bundle written above, explicitly.
+      'ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt',
       'ENV WRANGLER_SEND_METRICS=false',
       // wrangler/miniflare config + cache under tmpfs HOME, not the
       // read-only rootfs.
